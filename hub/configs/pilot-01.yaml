@@ -143,7 +143,15 @@ models:
 - name: spill
   config: config/pgie_spill.txt
   gie_id: 5
-  interval: 4   # every 5th frame (~1 check/s per camera at 5 fps); no cameras list = all cameras
+  interval: 4   # every 5th frame (~1 check/s per camera at 5 fps)
+  input:
+  - 3
+  - 640
+  - 640
+  tensor: images
+  cameras:      # only the cameras with a spill rule (no list = every camera)
+  - cam05
+  - cam06
 vlm:
   url: http://127.0.0.1:8001/v1
   backup_url: http://127.0.0.1:8002/v1

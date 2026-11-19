@@ -6,7 +6,10 @@ t = path.read_text()
 if "name: Spill Detection" in t:
     print(f"{path}: already done"); sys.exit()
 model = ("- name: spill\n  config: config/pgie_spill.txt\n  gie_id: 5\n"
-         "  interval: 4   # every 5th frame (~1 check/s per camera at 5 fps); no cameras list = all cameras\n")
+         "  interval: 4   # every 5th frame (~1 check/s per camera at 5 fps)\n"
+         "  input:\n  - 3\n  - 640\n  - 640\n  tensor: images\n"
+         "  cameras:      # only the cameras with a spill rule (no list = every camera)\n"
+         + "".join(f"  - {c}\n" for c in cams))
 dtype = "  spill:\n    model: Spill\n    version: v1 (yolo26n)\n    confidence: 0.45\n"
 rule = ("- name: Spill Detection\n  detection: spill\n  severity: Medium\n  status: Active\n  instances:\n"
         + "".join(f"  - camera: {c}\n    instance: Spill area {i + 1}\n" for i, c in enumerate(cams)))

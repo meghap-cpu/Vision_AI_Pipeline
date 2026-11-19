@@ -5,7 +5,12 @@ boxes-only model); only spills whose centre is inside a zone count. One alert pe
 Changed: a spill must be seen in confirm_hits checks over at least confirm_s before it alerts (the original alerted on
 its first frame); spill_end when it has not been seen for gone_s, which closes the incident; simple tracking of our own
 (spills barely move); people come from the pipeline's person detector, so no second person model runs.
-The spill model may run only every few frames (interval), so "gone" is judged by time, never by missed frames."""
+The spill model may run only every few frames (interval), so "gone" is judged by time, never by missed frames.
+Also: the confirmation sightings must be close together (a gap over max_gap_s starts it again: scattered blips are
+not a spill); people are remembered for memory_s (a person the detector misses on one frame is not a spill); at
+most max_tracks are held; counts (what was skipped and why) go to the health report."""
+from collections import deque
+
 import cv2
 import numpy as np
 
@@ -45,7 +50,12 @@ class SpillPlugin(Plugin):
         self.confirm_hits, self.confirm_s = g("confirm_hits", 3), g("confirm_s", 2.0)
         self.gone_s, self.match_iou = g("gone_s", 30.0), g("match_iou", 0.3)
         self.severity = g("severity", "warning")
-        self.tracks, self.next_id = {}, 1
+        self.max_gap_s = g("max_gap_s", 3.0)  # sightings further apart than this restart the confirmation
+        self.memory_s = g("memory_s", 1.0)  # people seen this recently still hide a spill under them
+        self.max_tracks = g("max_tracks", 50)
+        self.tracks, self.next_id, self.people = {}, 1, deque()  # people: (ts, box) of the last memory_s
+        self.counts = dict.fromkeys(("detections", "low_confidence", "too_small", "person", "outside_zone",
+                                     "restarted", "refused", "alerts"), 0)
 
     def _in_zone(self, box):
         if not self.zones:
@@ -55,17 +65,24 @@ class SpillPlugin(Plugin):
 
     def spills(self, frame):
         """This frame's spills that pass the original's filters."""
-        people = [o.box for o in frame.objects if o.source == 1 and o.class_id == 0]
-        out = []
+        self.people.extend((frame.ts, o.box) for o in frame.objects if o.source == 1 and o.class_id == 0)
+        while self.people and frame.ts - self.people[0][0] > self.memory_s:
+            self.people.popleft()
+        out, c = [], self.counts
         for o in frame.objects:
-            if o.source != self.source or o.class_id != self.spill_class or o.confidence < self.min_conf:
+            if o.source != self.source or o.class_id != self.spill_class:
                 continue
+            c["detections"] += 1
             b = o.box
-            if (b[2] - b[0]) * (b[3] - b[1]) < self.min_area:
-                continue
-            if any(_cover(b, p) >= self.person_overlap for p in people):
-                continue
-            if self._in_zone(b):
+            if o.confidence < self.min_conf:
+                c["low_confidence"] += 1
+            elif (b[2] - b[0]) * (b[3] - b[1]) < self.min_area:
+                c["too_small"] += 1
+            elif any(_cover(b, p) >= self.person_overlap for _, p in self.people):
+                c["person"] += 1
+            elif not self._in_zone(b):
+                c["outside_zone"] += 1
+            else:
                 out.append(o)
         return out
 
@@ -73,13 +90,21 @@ class SpillPlugin(Plugin):
         events = []
         for o in self.spills(frame):
             best = max(self.tracks.values(), key=lambda t: _iou(t["box"], o.box), default=None)
-            if best is None or _iou(best["box"], o.box) < self.match_iou:
+            if best is not None and _iou(best["box"], o.box) >= self.match_iou:
+                if not best["alerted"] and frame.ts - best["last"] > self.max_gap_s:  # scattered: start again
+                    best.update(first=frame.ts, hits=0, conf=0.0)
+                    self.counts["restarted"] += 1
+            elif len(self.tracks) >= self.max_tracks:
+                self.counts["refused"] += 1
+                continue
+            else:
                 best = self.tracks[self.next_id] = {"id": self.next_id, "first": frame.ts, "hits": 0, "conf": 0.0,
                                                     "alerted": False}
                 self.next_id += 1
             best.update(box=o.box, last=frame.ts, hits=best["hits"] + 1, conf=max(best["conf"], o.confidence))
             if not best["alerted"] and best["hits"] >= self.confirm_hits and frame.ts - best["first"] >= self.confirm_s:
                 best["alerted"] = True
+                self.counts["alerts"] += 1
                 b = best["box"]
                 events.append(event(self, frame, "spill_detected", severity=self.severity, confidence=best["conf"],
                                     track_id=best["id"], incident=f"{best['first']:.1f}:{best['id']}",
@@ -92,3 +117,10 @@ class SpillPlugin(Plugin):
                     events.append(event(self, frame, "spill_end", severity="info", track_id=tid,
                                         incident=f"{t['first']:.1f}:{tid}", lasted_s=round(t["last"] - t["first"], 1)))
         return events
+
+    def stats(self):
+        """Counts since the last call: spill detections and why they were skipped, confirmations restarted by a gap,
+        alerts; plus the spills held now."""
+        out = {**self.counts, "tracks": len(self.tracks)}
+        self.counts = dict.fromkeys(self.counts, 0)
+        return out
