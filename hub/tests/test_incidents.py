@@ -1,0 +1,113 @@
+"""Closing incidents whose end can no longer come. Needs a scratch database (never the live one): run in the hub
+container with DATABASE_URL pointing at vision_test, e.g.
+  docker compose run --rm --no-deps -v ./app:/app/app -v ./tests:/app/tests api-dashboard \
+    sh -c 'DATABASE_URL=${DATABASE_URL%/*}/vision_test python -m tests.test_incidents'"""
+import json
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app import background
+from app.main import SCHEMA
+
+URL = os.environ["DATABASE_URL"]
+assert URL.rsplit("/", 1)[1] == "vision_test", "tests only run on the scratch database vision_test"
+T0 = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
+
+
+def add(c, incident, cls, severity, ts, node="n1", camera="cam1", use_case="motion"):
+    c.execute("INSERT INTO events (event_id, incident_id, ts, node_id, camera_id, use_case, class, severity, extra, "
+              "rule, published) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '{}', 'Rule X', true)",
+              (uuid.uuid4(), incident, ts, node, camera, use_case, cls, severity))
+
+
+def closes(c, incident):
+    return c.execute("SELECT extra, published, rule, camera_id FROM events WHERE incident_id = %s "
+                     "AND class = 'incident_closed'", (incident,)).fetchall()
+
+
+def fresh(c):
+    c.execute("DROP TABLE IF EXISTS events, nodes")
+    c.execute(SCHEMA)
+
+
+def test_restart_helpers():
+    assert background.restarted({"uptime_s": 900}, {"uptime_s": 30})
+    assert not background.restarted({"uptime_s": 900}, {"uptime_s": 930})
+    assert not background.restarted({}, {"uptime_s": 30}), "no earlier report: not a restart"
+    started = background.node_started({"time": "2026-11-19T15:30:00+05:30", "uptime_s": 60})
+    assert started == datetime(2026, 11, 19, 9, 59, tzinfo=timezone.utc)  # 15:30 +05:30 = 10:00 UTC, minus 60 s
+    assert background.node_started({"time": "garbage", "uptime_s": 1}) is None
+    print("ok  restart = uptime went down; start time = report time - uptime")
+
+
+def test_node_restart(c):
+    fresh(c)
+    restart = T0 + timedelta(minutes=10)
+    add(c, "A open before", "motion_start", "warning", T0)
+    add(c, "B ended", "crowd_start", "warning", T0, use_case="crowd")
+    add(c, "B ended", "crowd_end", "info", T0 + timedelta(minutes=1), use_case="crowd")
+    add(c, "C opened after restart", "motion_start", "warning", restart + timedelta(seconds=5), camera="cam2")
+    add(c, "D other node", "motion_start", "warning", T0, node="n2")
+    add(c, "E hub's own", "node_down", "critical", T0, camera="node", use_case="health")
+    add(c, "F info only", "pose_stats", "info", T0)
+    add(c, "G camera offline", "camera_offline", "warning", T0, use_case="health")
+    n = background.close_open(c, "node_restart", restart, node_id="n1", node_started=restart.isoformat())
+    assert n == 2, n
+    for inc in ("A open before", "G camera offline"):
+        (r,) = closes(c, inc)
+        assert r["extra"]["why"] == "node_restart" and r["published"] is False and r["rule"] == "Rule X", r
+    for inc in ("B ended", "C opened after restart", "D other node", "E hub's own", "F info only"):
+        assert closes(c, inc) == [], inc
+    assert background.close_open(c, "node_restart", restart, node_id="n1") == 0, "closing twice does nothing"
+    print("ok  node restart: what was open before it is closed (sent to Kafka); ended, newer, other nodes', "
+          "the hub's own and info-only are left alone; repeat-safe")
+
+
+def test_camera_reset(c):
+    fresh(c)
+    add(c, "P crowd cam1", "crowd_start", "warning", T0, use_case="crowd")
+    add(c, "Q crowd cam2", "crowd_start", "warning", T0, camera="cam2", use_case="crowd")
+    add(c, "R motion cam1", "motion_start", "warning", T0)
+    n = background.close_open(c, "schedule_paused", T0 + timedelta(minutes=1), node_id="n1", camera_id="cam1",
+                              use_case="crowd")
+    assert n == 1 and closes(c, "P crowd cam1") and not closes(c, "Q crowd cam2") and not closes(c, "R motion cam1")
+    print("ok  schedule pause / plugin reset: only that camera's use case is closed")
+
+
+def test_quiet_cleanup(c):
+    fresh(c)
+    add(c, "old", "no_vest", "warning", T0, use_case="ppe")
+    assert background.close_open(c, "cleanup", T0 + timedelta(hours=2), publish=False) == 1
+    (r,) = closes(c, "old")
+    assert r["published"] is True, "quiet: marked as sent, so the publisher never sends it"
+    print("ok  backlog cleanup closes quietly (nothing for Kafka)")
+
+
+def test_review(c):
+    fresh(c)
+    add(c, "H height", "at_height_unverified", "critical", T0, use_case="worker_at_height")
+    assert background.close_incident(c, "nope", "Asha") is None
+    assert background.close_incident(c, "H height", "Asha", "checked the footage, harness on") == "closed"
+    assert background.close_incident(c, "H height", "Asha") == "already_closed"
+    (r,) = closes(c, "H height")
+    assert r["extra"] == {"why": "reviewed", "by": "Asha", "note": "checked the footage, harness on"}, r
+    assert r["published"] is False and r["camera_id"] == "cam1"
+    print("ok  review: closed once with who and why, sent to Kafka; unknown -> None, twice -> already_closed")
+
+
+def test_publisher_sends_closes(c):
+    assert "incident_closed" in background.ENDS, "the publisher only sends info events that are ends"
+    print("ok  incident_closed is an end: shown as closed and sent to Kafka")
+
+
+if __name__ == "__main__":
+    test_restart_helpers()
+    with psycopg.connect(URL, row_factory=dict_row, autocommit=True) as conn:
+        for t in (test_node_restart, test_camera_reset, test_quiet_cleanup, test_review, test_publisher_sends_closes):
+            t(conn)
+        conn.execute("DROP TABLE IF EXISTS events, nodes")
+    print("PASS: incidents whose end can no longer come are closed: node restart, camera reset, review, cleanup")

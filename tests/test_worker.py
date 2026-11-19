@@ -53,6 +53,11 @@ def run():
     assert rec[0]["extra"]["resets"] == 60, "fresh start every 10 errors in a row"
 
     assert ticks["flaky"] == 750 - 600, "it works again once the errors stop"
+    resets = [e for e in evs if e["class"] == "plugin_reset" and e["camera_id"] == "flaky"]
+    print("    plugin_reset sent at:", [e["ts"] for e in resets])
+    assert len(resets) == 3 and resets[1]["ts"] - resets[0]["ts"] >= 60 and resets[-1]["ts"] == 120.0, \
+        "at most one a minute; the one held back is sent when the plugin works again"
+    assert all(e["rule"] == "Test rule" and e["severity"] == "info" for e in resets)
     assert all(e["severity"] == "critical" for e in evs if e["class"] == "tick" and e["camera_id"] == "flaky"), "rule severity kept"
     print(f"ok  600 errors in 2 min -> 2 reports, plugin restarted fresh every 10 errors, then {ticks['flaky']} good frames")
     del REGISTRY["flaky_test"]

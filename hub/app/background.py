@@ -3,7 +3,10 @@
    published only after Kafka confirms it (acks=all). Kafka down: they wait in Postgres and are retried.
    Each message carries its event_id, so a rare re-send can be recognised as a duplicate.
 2. Node monitor: a node whose health reports stop for NODE_DOWN_AFTER_S raises node_down (critical);
-   its next report raises node_up, which closes the incident."""
+   its next report raises node_up, which closes the incident.
+Incidents whose end can no longer come are closed with incident_closed (an end like any other, sent to Kafka):
+after a node restart (why: node_restart), a schedule pause or a plugin reset (why: schedule_paused / plugin_reset),
+and by an operator after review (why: reviewed)."""
 import json
 import os
 import shutil
@@ -11,6 +14,7 @@ from pathlib import Path
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import failover
@@ -33,7 +37,69 @@ RECENT_S = 3600  # photos from the last hour are never deleted, even over the ca
 HUB_ID = os.environ.get("HUB_ID", "hub")
 DISK_WARN_GB = float(os.environ.get("HUB_DISK_WARN_GB", "2"))  # hub's own disk alert; 0 = off
 ENDS = ["motion_end", "crowd_end", "object_removed", "man_down_end", "fire_smoke_end", "at_height_end", "node_up", "camera_online", "vlm_up", "disk_ok", "storage_ok", "spill_end",
-        "no_hardhat_end", "no_vest_end"]
+        "no_hardhat_end", "no_vest_end", "incident_closed"]
+HUB_OWNED = ["node", "hub"]  # camera_id of incidents the hub raises itself (node_down, failover, its disk)
+LEVEL = "max(CASE severity WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END)"
+
+
+def close_open(c, why, before, node_id=None, camera_id=None, use_case=None, publish=True, **extra):
+    """Every start needs an end, also when its end can no longer come. Closes the open incidents (warning or critical,
+    no end yet) whose last event is before `before`, for one node / camera / use case if given, with one
+    incident_closed each (why, plus extra). publish=False: closed in the hub only, nothing sent to Kafka.
+    The hub's own incidents (node_down, its disk) are left alone: they have their own ends. Returns how many."""
+    where, args = ["camera_id <> ALL(%(hub)s)"], {"hub": HUB_OWNED, "ends": ENDS, "before": before}
+    for col, val in (("node_id", node_id), ("camera_id", camera_id), ("use_case", use_case)):
+        if val is not None:
+            where.append(f"{col} = %({col})s")
+            args[col] = val
+    rows = c.execute(f"""
+        SELECT incident_id, min(site_id) AS site_id, min(node_id) AS node_id, min(camera_id) AS camera_id,
+               min(use_case) AS use_case, min(rule) AS rule, min(instance) AS instance
+        FROM events WHERE {' AND '.join(where)} GROUP BY incident_id
+        HAVING NOT bool_or(class = ANY(%(ends)s)) AND {LEVEL} >= 1 AND max(ts) < %(before)s""", args).fetchall()
+    for r in rows:
+        _closed_event(c, r, publish, why=why, **extra)
+    return len(rows)
+
+
+def _closed_event(c, r, publish, **extra):
+    c.execute("INSERT INTO events (event_id, incident_id, ts, site_id, node_id, camera_id, use_case, class, severity, "
+              "confidence, extra, rule, instance, published) "
+              "VALUES (%s, %s, now(), %s, %s, %s, %s, 'incident_closed', 'info', 1.0, %s, %s, %s, %s)",
+              (uuid.uuid4(), r["incident_id"], r["site_id"], r["node_id"], r["camera_id"], r["use_case"],
+               json.dumps(extra, default=str), r["rule"], r["instance"], not publish))
+
+
+def close_incident(c, incident_id, by, note=""):
+    """An operator closes an incident after review (e.g. worker at height that reached high). Returns "closed",
+    "already_closed" or None (no such incident)."""
+    r = c.execute("SELECT incident_id, min(site_id) AS site_id, min(node_id) AS node_id, min(camera_id) AS camera_id, "
+                  "min(use_case) AS use_case, min(rule) AS rule, min(instance) AS instance, "
+                  "bool_or(class = ANY(%s)) AS closed FROM events WHERE incident_id = %s GROUP BY incident_id",
+                  (ENDS, incident_id)).fetchone()
+    if r is None:
+        return None
+    if r["closed"]:
+        return "already_closed"
+    _closed_event(c, r, True, why="reviewed", by=by, note=note)
+    return "closed"
+
+
+def node_started(report):
+    """When the node's process started, by its own clock (the same clock as its events): time - uptime_s."""
+    try:
+        return datetime.fromisoformat(report["time"]) - timedelta(seconds=float(report["uptime_s"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def restarted(before, report):
+    """True when the node's uptime went down between two health reports: it restarted and its plugins forgot what
+    was open."""
+    try:
+        return float(report["uptime_s"]) < float(before["uptime_s"])
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def node_event(c, node_id, site_id, cls, severity, since, extra):

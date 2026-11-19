@@ -8,6 +8,7 @@ import json
 import os
 import re
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -24,6 +25,7 @@ MAX_JPEG = 5 * 1024 * 1024
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 NODE_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 LEVELS = {0: "info", 1: "warning", 2: "critical"}
+RESETS = ("schedule_paused", "plugin_reset")  # a camera's plugin starts fresh: what it had open can never end
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
   event_id uuid PRIMARY KEY, incident_id text NOT NULL, ts timestamptz NOT NULL, site_id text, node_id text,
@@ -84,6 +86,9 @@ async def receive_events(request: Request):
                          e.get("confidence"), track if isinstance(track, int) and 0 <= track < 2 ** 63 else None,
                          json.dumps(e.get("extra", {})), e.get("rule"), e.get("instance"), e.get("model")))
                     new += cur.rowcount
+                    if cur.rowcount and e["class"] in RESETS and e.get("node_id"):  # the plugin started fresh
+                        background.close_open(c, e["class"], datetime.fromisoformat(e["timestamp"]),
+                                              node_id=e.get("node_id"), camera_id=e["camera_id"], use_case=e["use_case"])
             except Exception as err:
                 rejected.append({"event_id": e.get("event_id") if isinstance(e, dict) else None, "error": str(err)[:120]})
     return {"accepted": len(batch) - len(rejected), "new": new, "rejected": rejected}
@@ -115,14 +120,21 @@ async def receive_health(node_id: str, request: Request):
     if not NODE_ID.match(node_id):
         raise HTTPException(422, "bad node_id")
     report = await request.json()
+    if not isinstance(report, dict):
+        raise HTTPException(422, "expected a health report object")
     with pool.connection() as c:
-        before = c.execute("SELECT down_since FROM nodes WHERE node_id = %s", (node_id,)).fetchone()
+        before = c.execute("SELECT down_since, report FROM nodes WHERE node_id = %s", (node_id,)).fetchone()
         c.execute("INSERT INTO nodes (node_id, site_id, last_seen, report) VALUES (%s, %s, now(), %s) "
                   "ON CONFLICT (node_id) DO UPDATE SET site_id = EXCLUDED.site_id, last_seen = now(), "
                   "report = EXCLUDED.report, down_since = NULL", (node_id, report.get("site_id"), json.dumps(report)))
         if before and before["down_since"]:  # it was down: close the incident
             background.node_event(c, node_id, report.get("site_id"), "node_up", "info", before["down_since"],
                                   {"down_since": before["down_since"].isoformat()})
+        started = background.node_started(report)
+        if before and started and background.restarted(before["report"] or {}, report):
+            # its plugins forgot what was open: close what began before the restart (still true = raised again)
+            n = background.close_open(c, "node_restart", started, node_id=node_id, node_started=started.isoformat())
+            print(f"node {node_id}: restarted at {started:%H:%M:%S}, {n} open incidents closed", flush=True)
     return {"ok": True}
 
 
@@ -177,6 +189,21 @@ def incident(incident_id: str):
     return {"incident_id": incident_id, "events": rows}
 
 
+@app.post("/api/v1/incidents/{incident_id}/close")
+async def close_incident(incident_id: str, request: Request):
+    """An operator closes an incident after review. Body: {"by": "name", "note": "optional"}."""
+    body = await request.json()
+    by = body.get("by") if isinstance(body, dict) else None
+    note = body.get("note", "") if isinstance(body, dict) else ""
+    if not isinstance(by, str) or not 0 < len(by.strip()) <= 64 or not isinstance(note, str) or len(note) > 500:
+        raise HTTPException(422, "expected {\"by\": name (1-64 characters), \"note\": up to 500 characters}")
+    with pool.connection() as c:
+        result = background.close_incident(c, incident_id, by.strip(), note)
+    if result is None:
+        raise HTTPException(404, "no such incident")
+    return {"incident_id": incident_id, "result": result}
+
+
 @app.get("/", response_class=HTMLResponse)
 def page():
     return """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -185,11 +212,19 @@ def page():
 table{border-collapse:collapse;width:100%}td,th{padding:.4rem .6rem;border-bottom:1px solid #8884;text-align:left;vertical-align:top}
 .critical{color:#c62828;font-weight:600}.warning{color:#b26a00;font-weight:600}img{max-width:240px;border-radius:4px}
 </style></head><body><h1>Open incidents <small id="n"></small></h1>
-<table><thead><tr><th>Level</th><th>Rule</th><th>Where</th><th>Camera</th><th>Latest</th><th>Since</th><th>Events</th><th>Snapshot</th></tr></thead>
+<table><thead><tr><th>Level</th><th>Rule</th><th>Where</th><th>Camera</th><th>Latest</th><th>Since</th><th>Events</th><th>Snapshot</th><th></th></tr></thead>
 <tbody id="rows"></tbody></table><script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function load(){const r=await fetch('/api/v1/incidents?status=open');const d=await r.json();
 document.getElementById('n').textContent='('+d.length+')';
-document.getElementById('rows').innerHTML=d.map(i=>`<tr><td class="${i.level}">${i.level}</td><td>${i.rule||i.use_case}</td>
-<td>${i.instance||''}</td><td>${i.camera_id}</td><td>${i.latest_class}</td><td>${new Date(i.started).toLocaleTimeString()}</td>
-<td>${i.events}</td><td>${i.evidence_url?`<img src="${i.evidence_url}">`:''}</td></tr>`).join('');}
+document.getElementById('rows').innerHTML=d.map(i=>`<tr><td class="${esc(i.level)}">${esc(i.level)}</td><td>${esc(i.rule||i.use_case)}</td>
+<td>${esc(i.instance)}</td><td>${esc(i.camera_id)}</td><td>${esc(i.latest_class)}</td><td>${new Date(i.started).toLocaleTimeString()}</td>
+<td>${i.events}</td><td>${i.evidence_url?`<img src="${esc(i.evidence_url)}">`:''}</td>
+<td><button data-id="${esc(i.incident_id)}">Close</button></td></tr>`).join('');}
+document.getElementById('rows').addEventListener('click',async e=>{const id=e.target.dataset&&e.target.dataset.id;if(!id)return;
+let by='';try{by=localStorage.getItem('closer')||''}catch(_){}
+by=prompt('Reviewed by (your name):',by);if(!by)return;try{localStorage.setItem('closer',by)}catch(_){}
+const note=prompt('Note (optional):','')||'';
+const r=await fetch('/api/v1/incidents/'+encodeURIComponent(id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({by,note})});
+if(!r.ok)alert('Could not close: '+r.status);load();});
 load();setInterval(load,5000);</script></body></html>"""
