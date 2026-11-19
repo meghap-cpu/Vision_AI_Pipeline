@@ -2,6 +2,7 @@
 - the background adapts slowly (the original locked one reference frame, so lighting changes
   became permanent motion);
 - one alert per motion episode (the original alerted every 5 s for as long as anything moved).
+Counts go to the health report, so a camera with no motion shows it is still being looked at.
 """
 import cv2
 import numpy as np
@@ -28,6 +29,7 @@ class MotionPlugin(Plugin):
         self.quiet_s = params.get("quiet_s", 10.0)  # episode mode: still this long = episode over
         self.cooldown = params.get("cooldown_s", 5.0)  # cooldown mode: minimum gap between alerts
         self.bg, self.frames = None, 0
+        self.counts = dict.fromkeys(("frames", "relearns", "motion_frames"), 0)
         self.active, self.started, self.last_motion, self.last_alert = False, 0.0, 0.0, 0.0
 
     def _blobs(self, frame):
@@ -42,6 +44,7 @@ class MotionPlugin(Plugin):
         changed = cv2.countNonZero(mask) / mask.size
         if changed > self.relearn_frac:  # sudden change across the zone: relearn, don't alert
             self.bg = gray
+            self.counts["relearns"] += 1
             return None
         cv2.accumulateWeighted(gray, self.bg, self.adapt)
         if self.frames < self.warmup:
@@ -56,10 +59,12 @@ class MotionPlugin(Plugin):
     def on_frame(self, frame):
         if frame.pixels is None:
             return []
+        self.counts["frames"] += 1
         found = self._blobs(frame)
         boxes, changed = found if found else ([], 0.0)
         if boxes:
             self.last_motion = frame.ts
+            self.counts["motion_frames"] += 1
         details = dict(blobs=len(boxes), changed_frac=round(changed, 4), zone=self.zone, boxes_in_zone=boxes)
 
         if self.mode == "cooldown":
@@ -76,3 +81,9 @@ class MotionPlugin(Plugin):
             return [event(self, frame, "motion_end", severity="info", incident=f"{self.started:.1f}", confidence=1.0,
                           duration_s=round(self.last_motion - self.started, 1), zone=self.zone)]
         return []
+
+    def stats(self):
+        """Counts since the last call (frames looked at, relearns, frames with motion) and whether an episode is open."""
+        out = {**self.counts, "episode_open": int(self.active)}
+        self.counts = dict.fromkeys(self.counts, 0)
+        return out

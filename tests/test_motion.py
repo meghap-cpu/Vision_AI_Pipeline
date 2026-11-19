@@ -32,6 +32,9 @@ def run():
             got.append(ev["class"])
             print(f"t={n / FPS:5.1f}s  {ev['class']}  {ev['extra'].get('duration_s', '')}")
     assert got == ["motion_start", "motion_end", "motion_start"], f"unexpected events: {got}"
+    s = plugin.stats()
+    assert s["frames"] == len(story) and 0 < s["motion_frames"] < len(story) and s["episode_open"] == 1, s
+    assert plugin.stats()["frames"] == 0, "counts are since the last call"
     print("PASS: one alert per episode, and the episode end is recorded")
 
 
