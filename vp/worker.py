@@ -69,6 +69,20 @@ class _Camera:
         return out
 
 
+def _plugin_stats(cams):
+    """Each camera's plugin counts since the last call, summed; None if the plugin keeps none. A failing stats()
+    never stops the worker: it is skipped and counted."""
+    total = {}
+    for c in cams:
+        try:
+            s = c.plugin.stats()
+        except Exception:
+            s = {"stats_errors": 1}
+        for k, v in (s or {}).items():
+            total[k] = total.get(k, 0) + v
+    return total or None
+
+
 def run(use_case, cameras, frames_q, events_q):
     """cameras: {camera_id: params}. Stops when it receives None."""
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C: the main process stops workers cleanly
@@ -96,3 +110,6 @@ def run(use_case, cameras, frames_q, events_q):
             s = vlm.shared_stats().get(use_case)
             if s:  # for the health report only: the main loop keeps it, it never goes to the outbox
                 events_q.put({"stats": "vlm", "use_case": use_case, "values": s})
+            s = _plugin_stats(cams.values())
+            if s:  # the use case's own counts for the last minute, summed over its cameras
+                events_q.put({"stats": "plugin", "use_case": use_case, "values": s})

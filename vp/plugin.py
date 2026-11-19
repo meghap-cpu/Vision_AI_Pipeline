@@ -28,9 +28,6 @@ class Plugin:
     pixel_mode = "gray"  # "gray" (small zone) or "color" (up to 512 px, for the VLM)
     pixels_every_s = 0.0  # 0 = every analysed frame
     pixel_max_width = 512  # colour pixels: widest size sent
-    pixel_mode = "gray"  # "gray" (small zone) or "color" (up to 512 px, for the VLM)
-    pixels_every_s = 0.0  # 0 = every analysed frame
-    pixel_max_width = 512  # colour pixels: widest size sent
 
     def __init__(self, camera_id: str, params: dict):
         self.camera_id, self.params = camera_id, params
@@ -38,6 +35,11 @@ class Plugin:
     def on_frame(self, frame: Frame) -> list:
         """Return a list of events (empty when there is nothing to report)."""
         return []
+
+    def stats(self):
+        """Counts since the last call, for the health report ({name: number}), or None. Lets a quiet use case show
+        it is working: frames looked at, things considered, things skipped."""
+        return None
 
 
 def event(plugin, frame, cls, severity="info", confidence=0.0, track_id=None, incident=None, **extra):

@@ -44,7 +44,7 @@ class ManDownPlugin(Plugin):
         self.lost_s = g("lost_s", 60.0)  # an alarmed person not seen at all this long: incident ends (why: lost)
         self.people = {}
         self.debug_s = g("debug_every_s", 0)  # diagnostic only; 0 = off
-        self.stats, self.last_debug = {"scored": 0, "unknown": 0, "max_score": 0.0}, None
+        self.pose, self.last_debug = {"scored": 0, "unknown": 0, "max_score": 0.0}, None
 
     def score(self, o):
         """Repo decision.py: weighted score 0..1 with its signals, or None when uncertain."""
@@ -106,14 +106,14 @@ class ManDownPlugin(Plugin):
             st["seen"] = frame.ts  # seen at all, even if not scoreable (e.g. partly covered)
             result = self.score(o)
             if result is None:
-                self.stats["unknown"] += 1
+                self.pose["unknown"] += 1
                 continue  # uncertain: neither counts toward falling nor toward recovering
-            self.stats["scored"] += 1
+            self.pose["scored"] += 1
             st["valid"] = frame.ts
             st["ema"] = self.alpha * result[0] + (1 - self.alpha) * st["ema"]
-            if st["ema"] >= self.stats["max_score"]:
-                self.stats["max_score"] = round(st["ema"], 2)
-                self.stats["signals"] = {k: round(v, 2) for k, v in result[1].items()}
+            if st["ema"] >= self.pose["max_score"]:
+                self.pose["max_score"] = round(st["ema"], 2)
+                self.pose["signals"] = {k: round(v, 2) for k, v in result[1].items()}
             if st["ema"] >= self.fallen_at:
                 st["up"] = None
                 st["down"] = st["down"] or frame.ts
@@ -144,6 +144,6 @@ class ManDownPlugin(Plugin):
                 del self.people[tid]
         if self.debug_s and (self.last_debug is None or frame.ts - self.last_debug >= self.debug_s):
             if self.last_debug is not None:
-                events.append(event(self, frame, "pose_stats", severity="info", **self.stats))
-            self.last_debug, self.stats = frame.ts, {"scored": 0, "unknown": 0, "max_score": 0.0}
+                events.append(event(self, frame, "pose_stats", severity="info", **self.pose))
+            self.last_debug, self.pose = frame.ts, {"scored": 0, "unknown": 0, "max_score": 0.0}
         return events
