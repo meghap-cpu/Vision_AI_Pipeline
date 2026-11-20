@@ -1,14 +1,15 @@
-import time
-import sqlite3
 """Saves event snapshots in a background thread. Each event draws its own evidence from standard fields:
 people green (the event's people red), the event's box yellow, its zone blue, motion blobs orange."""
 import os
 import queue
+import sqlite3
 import threading
+import time
 
 import cv2
 
 GREEN, RED, YELLOW, BLUE, ORANGE = (0, 200, 0), (0, 0, 255), (0, 255, 255), (255, 128, 0), (0, 140, 255)
+CYAN = (255, 200, 0)  # boxes from other models (PPE items)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
@@ -17,12 +18,12 @@ def _px(box, w, h):
 
 
 class Snapshots:
-    errors = 0  # snapshots that failed (each one is skipped; the writer carries on)
     def __init__(self, outbox, folder):
         self.outbox, self.folder = outbox, folder
         os.makedirs(folder, exist_ok=True)
         self.q = queue.Queue(maxsize=32)
-        self.dropped = 0
+        self.dropped = 0  # queue full: snapshot skipped
+        self.errors = 0  # snapshots that failed (each one is skipped; the writer carries on)
         threading.Thread(target=self._run, daemon=True).start()
 
     def submit(self, event_ids, rgba, objs, events):
@@ -52,7 +53,7 @@ class Snapshots:
         for o in objs:
             p1, p2 = _px(o.box, w, h)
             if o.source != 1:  # boxes from other models (PPE items): thin, no track ID
-                cv2.rectangle(img, p1, p2, (255, 200, 0), 1)
+                cv2.rectangle(img, p1, p2, CYAN, 1)
                 continue
             color = RED if o.track_id in highlight else GREEN
             cv2.rectangle(img, p1, p2, color, 2)
