@@ -15,7 +15,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event
+from vp.plugin import Plugin, event, iou
 
 KERNEL = np.ones((3, 3), np.uint8)
 
@@ -26,11 +26,6 @@ def _area(b):
 
 def _inter(a, b):
     return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
-
-
-def iou(a, b):
-    i = _inter(a, b)
-    return i / (_area(a) + _area(b) - i) if i else 0.0
 
 
 def covered(a, b):  # share of box a covered by box b

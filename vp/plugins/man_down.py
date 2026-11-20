@@ -3,8 +3,10 @@ with its tuned weights and thresholds from config/config.yaml. Timing differs on
 timestamps (the repo counted frames at 25 fps) with hysteresis on the smoothed score, as decision.py intends.
 Joints (COCO-17): 0 nose, 5/6 shoulders, 11/12 hips, 13/14 knees, 15/16 ankles.
 Also changed: the minimum size applies to the box's longer side (someone lying down is wide, not tall); an alarm
-ends with why: recovered (clearly up for recovery_s) or why: lost (not seen for lost_s; the person is then forgotten)."""
-from vp.plugin import Plugin, event
+ends with why: recovered (clearly up for recovery_s) or why: lost (not seen for lost_s; the person is then forgotten).
+A new track ID where a person was lost under handover_s ago is that person (the tracker's IDs are guesses, and
+someone kneeling by a fallen worker hides them): their score and alarm carry on, no second alarm."""
+from vp.plugin import Handover, Plugin, event
 import math
 
 PAIRS = ((5, 6), (11, 12), (13, 14), (15, 16))  # shoulders, hips, knees, ankles (symmetry)
@@ -41,8 +43,9 @@ class ManDownPlugin(Plugin):
         # timing in seconds (repo frames at 25 fps: dwell 150, recovery 75, unseen 60)
         self.dwell_s, self.recovery_s = g("dwell_s", 6.0), g("recovery_s", 3.0)
         self.forget_s, self.cooldown_s = g("forget_s", 2.4), g("cooldown_s", 30.0)
+        self.handover = Handover(g("handover_s", 10.0))  # a new ID where a lost person was this recently is them
         self.lost_s = g("lost_s", 60.0)  # an alarmed person not seen at all this long: incident ends (why: lost)
-        self.people = {}
+        self.people, self.counts = {}, {"handovers": 0}
         self.debug_s = g("debug_every_s", 0)  # diagnostic only; 0 = off
         self.pose, self.last_debug = {"scored": 0, "unknown": 0, "max_score": 0.0}, None
 
@@ -98,12 +101,13 @@ class ManDownPlugin(Plugin):
 
     def on_frame(self, frame):
         events = []
-        for o in frame.objects:
-            if o.source != 1 or o.class_id != 0:
-                continue
+        people = [o for o in frame.objects if o.source == 1 and o.class_id == 0]
+        self.counts["handovers"] += len(self.handover(self.people, people, frame.ts, "seen",
+                                                      busy=lambda st: st["alerted"]))
+        for o in people:
             st = self.people.setdefault(o.track_id, {"ema": 0.0, "valid": frame.ts, "down": None, "up": None,
                                                      "alerted": False, "last_alert": -1e9})
-            st["seen"] = frame.ts  # seen at all, even if not scoreable (e.g. partly covered)
+            st["seen"], st["box"] = frame.ts, o.box  # seen at all, even if not scoreable (e.g. partly covered)
             result = self.score(o)
             if result is None:
                 self.pose["unknown"] += 1
@@ -119,8 +123,8 @@ class ManDownPlugin(Plugin):
                 st["down"] = st["down"] or frame.ts
                 if (not st["alerted"] and frame.ts - st["down"] >= self.dwell_s
                         and frame.ts - st["last_alert"] >= self.cooldown_s):
-                    st["alerted"], st["last_alert"] = True, frame.ts
-                    events.append(event(self, frame, "man_down", severity="critical", incident=f"{o.track_id}@{st['last_alert']:.1f}", confidence=round(st["ema"], 2),
+                    st["alerted"], st["last_alert"], st["key"] = True, frame.ts, f"{o.track_id}@{frame.ts:.1f}"
+                    events.append(event(self, frame, "man_down", severity="critical", incident=st["key"], confidence=round(st["ema"], 2),
                                         track_id=o.track_id, box=tuple(round(v, 3) for v in o.box),
                                         down_s=round(frame.ts - st["down"], 1),
                                         signals={k: round(v, 2) for k, v in result[1].items()}))
@@ -130,7 +134,7 @@ class ManDownPlugin(Plugin):
                     st["up"] = st["up"] or frame.ts
                     if frame.ts - st["up"] >= self.recovery_s:
                         st["alerted"], st["up"] = False, None
-                        events.append(event(self, frame, "man_down_end", severity="info", incident=f"{o.track_id}@{st['last_alert']:.1f}", confidence=1.0,
+                        events.append(event(self, frame, "man_down_end", severity="info", incident=st["key"], confidence=1.0,
                                             track_id=o.track_id, box=tuple(round(v, 3) for v in o.box), why="recovered"))
             # Crouching band (0.50-0.72): never starts a fall (repo: crouching_as_fallen false), but someone
             # already down stays down through small wobbles until clearly upright (below 0.50): hysteresis.
@@ -138,7 +142,7 @@ class ManDownPlugin(Plugin):
             if st["alerted"] and frame.ts - st["seen"] > self.lost_s:
                 # carried away or lost by the tracker: close the incident, and say it was not a recovery
                 del self.people[tid]
-                events.append(event(self, frame, "man_down_end", severity="info", incident=f"{tid}@{st['last_alert']:.1f}",
+                events.append(event(self, frame, "man_down_end", severity="info", incident=st["key"],
                                     confidence=1.0, track_id=tid, why="lost", unseen_s=round(frame.ts - st["seen"], 1)))
             elif not st["alerted"] and frame.ts - st["valid"] > self.forget_s:
                 del self.people[tid]
@@ -147,3 +151,7 @@ class ManDownPlugin(Plugin):
                 events.append(event(self, frame, "pose_stats", severity="info", **self.pose))
             self.last_debug, self.pose = frame.ts, {"scored": 0, "unknown": 0, "max_score": 0.0}
         return events
+
+    def stats(self):
+        out, self.counts = dict(self.counts, people=len(self.people)), {"handovers": 0}
+        return out

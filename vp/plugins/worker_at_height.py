@@ -10,11 +10,13 @@ A camera with no zone is a settings error.
 3 s after the person leaves: a low-only incident closes (at_height_end); one that reached high stays open for an
 operator to review (at_height_left, a record only), as in the repo. All timings and distances are settings:
 provisional values set by the development team. Keep the CampNeuron rule's severity blank, or it flattens these levels.
-Changed: the VLM call never blocks the video; one alert per level per incident; re-checks stay in the same incident."""
+Changed: the VLM call never blocks the video; one alert per level per incident; re-checks stay in the same incident;
+a new track ID where a person at height was lost under handover_s ago is that person (the tracker's IDs are
+guesses): their incident carries on instead of closing and opening again."""
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event
+from vp.plugin import Handover, Plugin, event
 from vp import vlm
 
 PPE_PROMPT = (
@@ -74,6 +76,7 @@ class WorkerAtHeightPlugin(Plugin):
         self.edge_unverified_s = g("near_edge_unverified_escalate_s", 3.0)
         self.reverify_s = g("reverify_s", 300.0)
         self.grace_s = g("depart_grace_s", 3.0)
+        self.handover = Handover(g("handover_s", 3.0))  # a new ID where a lost person was this recently is them
         self.entered_after_s = g("entered_after_s", 5.0)  # time in the zone before the low alert
         self.min_person_px = g("min_person_px", 48)   # shorter than this in the picture: too small to judge PPE
         self.retry_s = g("retry_s", 1.0)              # pause before asking again after an unreadable answer or error
@@ -82,6 +85,7 @@ class WorkerAtHeightPlugin(Plugin):
         # returns None and the person is asked about again on a later frame, with a fresh crop
         self.client = vlm.shared(self.name, g("vlm", {}), camera_id, g("max_in_flight", 2))
         self.incidents, self.last_error = {}, -1e9
+        self.counts = {"handovers": 0}
 
     def _place(self, box):
         """(at height, near an edge) for a person's feet, the bottom centre of their box."""
@@ -105,15 +109,17 @@ class WorkerAtHeightPlugin(Plugin):
     def on_frame(self, frame):
         events = []
         due = []  # (deadline, incident) of people waiting for a check
-        for o in frame.objects:
-            if o.source != 1 or o.class_id != 0:
-                continue
-            at_height, near = self._place(o.box)
-            if not at_height:
-                continue
+        people = [o for o in frame.objects if o.source == 1 and o.class_id == 0]
+        high = [(o, near) for o in people for at_height, near in [self._place(o.box)] if at_height]
+        # someone who stepped out of the zone but is still in view is not lost: their incident can't be taken
+        self.counts["handovers"] += len(self.handover(self.incidents, [o for o, _ in high], frame.ts, "last_in",
+                                                      busy=lambda inc: inc["levels"],
+                                                      present={o.track_id for o in people}))
+        for o, near in high:
             inc = self.incidents.setdefault(o.track_id, {"opened": frame.ts, "near_edge": False, "verdict": None,
                                                          "checked": None, "pending": None, "levels": set(),
-                                                         "retry_at": -1e9, "too_small": False})
+                                                         "retry_at": -1e9, "too_small": False,
+                                                         "key": f"{o.track_id}@{frame.ts:.1f}"})
             inc.update(last_in=frame.ts, box=o.box)
             inc["near_edge"] = inc["near_edge"] or near
             v = inc["verdict"]
@@ -138,10 +144,14 @@ class WorkerAtHeightPlugin(Plugin):
                 del self.incidents[tid]
                 if inc["levels"]:  # reached high: stays open for an operator (repo); low only: closes
                     cls = "at_height_left" if inc["levels"] - {"at_height_entered"} else "at_height_end"
-                    events.append(event(self, frame, cls, severity="info", incident=f"{tid}@{inc['opened']:.1f}", confidence=1.0, track_id=tid,
+                    events.append(event(self, frame, cls, severity="info", incident=inc["key"], confidence=1.0, track_id=tid,
                                         box=tuple(round(x, 3) for x in inc["box"]),
                                         at_height_s=round(inc["last_in"] - inc["opened"], 1)))
         return events
+
+    def stats(self):
+        out, self.counts = dict(self.counts, people=len(self.incidents)), {"handovers": 0}
+        return out
 
     def _deadline(self, inc):
         """When this person escalates to at_height_unverified; re-checks of compliant workers come last."""
@@ -177,7 +187,7 @@ class WorkerAtHeightPlugin(Plugin):
                 extra.update({k: v[k] for k in (*ITEMS, *(f"{i}_confidence" for i in ITEMS), "notes")})
             elif cls == "at_height_unverified":
                 extra["why"] = inc["why"]
-            out.append(event(self, frame, cls, severity=severity, incident=f"{tid}@{inc['opened']:.1f}", confidence=1.0, track_id=tid,
+            out.append(event(self, frame, cls, severity=severity, incident=inc["key"], confidence=1.0, track_id=tid,
                              box=tuple(round(x, 3) for x in inc["box"]), **extra))
 
         if not levels and inc["last_in"] - inc["opened"] >= self.entered_after_s:

@@ -14,7 +14,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event
+from vp.plugin import Plugin, event, iou
 
 FRAME_PX = 1280 * 720  # min_area_px is measured on a frame of this size, as in the original
 
@@ -25,15 +25,6 @@ def _cover(spill, person):
     h = min(spill[3], person[3]) - max(spill[1], person[1])
     area = (spill[2] - spill[0]) * (spill[3] - spill[1])
     return w * h / area if w > 0 and h > 0 and area > 0 else 0.0
-
-
-def _iou(a, b):
-    w = min(a[2], b[2]) - max(a[0], b[0])
-    h = min(a[3], b[3]) - max(a[1], b[1])
-    if w <= 0 or h <= 0:
-        return 0.0
-    inter = w * h
-    return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
 
 
 class SpillPlugin(Plugin):
@@ -89,8 +80,8 @@ class SpillPlugin(Plugin):
     def on_frame(self, frame):
         events = []
         for o in self.spills(frame):
-            best = max(self.tracks.values(), key=lambda t: _iou(t["box"], o.box), default=None)
-            if best is not None and _iou(best["box"], o.box) >= self.match_iou:
+            best = max(self.tracks.values(), key=lambda t: iou(t["box"], o.box), default=None)
+            if best is not None and iou(best["box"], o.box) >= self.match_iou:
                 if not best["alerted"] and frame.ts - best["last"] > self.max_gap_s:  # scattered: start again
                     best.update(first=frame.ts, hits=0, conf=0.0)
                     self.counts["restarted"] += 1

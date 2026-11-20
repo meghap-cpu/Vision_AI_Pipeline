@@ -8,7 +8,7 @@ all timing from frame timestamps. Also:
 - incident names carry a counter, so two crowds first seen on the same frame stay apart."""
 import numpy as np
 
-from vp.plugin import Plugin, event
+from vp.plugin import Plugin, event, iou
 
 
 def clusters(points, eps, min_samples):
@@ -36,13 +36,6 @@ def clusters(points, eps, min_samples):
 
 def jaccard(a, b):
     return len(a & b) / len(a | b) if a or b else 0.0
-
-
-def iou(a, b):
-    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
-    inter = max(w, 0.0) * max(h, 0.0)
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / union if union > 0 else 0.0
 
 
 class CrowdPlugin(Plugin):

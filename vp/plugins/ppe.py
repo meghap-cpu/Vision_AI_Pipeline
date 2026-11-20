@@ -10,13 +10,15 @@ duration_s raises an alert; still without it after cooldown_s, it is raised agai
 - a person unseen for under gap_s (detector flicker) keeps their timer;
 - an alerted incident ends (no_<item>_end, why: wearing / outside / left) when the item is clearly worn (the same
   rule the other way round), the person leaves the zone or hours, or is gone for forget_s. Incident names carry the
-  time the problem began, so they stay unique across node restarts."""
+  time the problem began, so they stay unique across node restarts;
+- a new track ID where a person was lost under handover_s ago is that person (the tracker's IDs are guesses):
+  their checks, timers and open incident carry on."""
 from collections import deque
 
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event
+from vp.plugin import Handover, Plugin, event
 from vp.schedule import Schedule
 
 HEAD, BODY = "hardhat", "vest"
@@ -37,6 +39,7 @@ class PPEPlugin(Plugin):
         self.stability = g("stability_frames")  # [N, M]
         self.window_s, self.min_checks = g("window_s", 5.0), g("min_checks", 4)
         self.violation_share, self.forget_s = g("violation_share", 0.6), g("forget_s", 10.0)
+        self.handover = Handover(g("handover_s", 3.0))  # a new ID where a lost person was this recently is them
         self.gap_s = g("gap_s", 2.0)  # a person unseen this briefly (detector flicker) keeps their timer
         items = g("items")
         cfg = {i: (items[i] if items else {}) for i in (HEAD, BODY) if not items or i in items}
@@ -49,7 +52,7 @@ class PPEPlugin(Plugin):
                 "schedule": Schedule(ic.get("schedule"), ic.get("timezone")),
                 "severity": ic.get("severity", "warning"),
                 "tags": {k: ic[k] for k in ("rule", "instance") if ic.get(k)}}
-        self.people = {}
+        self.people, self.counts = {}, {"handovers": 0}
 
     @staticmethod
     def _owner(box, people, top, bottom):
@@ -105,10 +108,12 @@ class PPEPlugin(Plugin):
                   and (o.box[3] - o.box[1]) >= self.min_person_h]
         ppe = [o for o in frame.objects if o.source == self.ppe_source and o.class_id in self.meaning
                and o.confidence >= self.min_conf]
+        self.counts["handovers"] += len(self.handover(self.people, people, frame.ts, "last",
+                                                      busy=lambda st: st["open"]))
         for p in people:
             st = self.people.setdefault(p.track_id, {"last": frame.ts, HEAD: deque(maxlen=200), BODY: deque(maxlen=200),
                                                      "since": {}, "alerted": {}, "open": {}})
-            st["last"] = frame.ts
+            st["last"], st["box"] = frame.ts, p.box
         for o in ppe:
             item, wearing = self.meaning[o.class_id]
             if item not in self.items:
@@ -158,3 +163,7 @@ class PPEPlugin(Plugin):
                     ev.update(ic["tags"])
                     events.append(ev)
         return events
+
+    def stats(self):
+        out, self.counts = dict(self.counts, people=len(self.people)), {"handovers": 0}
+        return out

@@ -15,6 +15,7 @@ for line in open(rec):
     frames += 1
     objs = [Obj(o["track_id"], 0, o["conf"], tuple(o["box"]), source=1,
                 keypoints=tuple(tuple(k) for k in o["keypoints"]) if o["keypoints"] else None) for o in f["objects"]]
+    objs += [Obj(0, o["class"], o["conf"], tuple(o["box"]), source=3) for o in f.get("ppe", [])]  # recorded with --ppe
     events = plugin.on_frame(Frame("replay", f["frame"], f["ts"], objs))
     dt = 0.0 if prev_ts is None else f["ts"] - prev_ts
     prev_ts = f["ts"]
