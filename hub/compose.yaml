@@ -46,6 +46,12 @@ services:
       EVIDENCE_KEEP_DAYS: ${EVIDENCE_KEEP_DAYS:-30}   # clean-up: photos older than this go (if sent)
       EVIDENCE_MAX_GB: ${EVIDENCE_MAX_GB:-20}         # and the oldest sent ones go while over this
       EVENTS_KEEP_DAYS: ${EVENTS_KEEP_DAYS:-90}
+      PHOTO_WAIT_S: ${PHOTO_WAIT_S:-3}                # an alert waits at most this long for its photo before Kafka
+      HUB_ID: ${HUB_ID:-hub}                          # names the hub in its own alerts (disk_low)
+      HUB_DISK_WARN_GB: ${HUB_DISK_WARN_GB:-2}         # hub's own disk alert under this much free; 0 = off
+      KAFKA_HEALTH_TOPIC: ${KAFKA_HEALTH_TOPIC:-vision.health}
+      HEALTH_EVERY_S: ${HEALTH_EVERY_S:-60}           # how often each node's health goes to Kafka
+      # every variable the code reads must be listed here (tests/test_hub_compose.py checks it)
     volumes:
       - evidence:/data/evidence
       - ./configs:/data/configs:ro
