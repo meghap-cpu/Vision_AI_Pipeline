@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
@@ -67,9 +67,19 @@ def health():
     return {"status": "ok", "database": "ok"}
 
 
+async def _json(request: Request):
+    return await request.json()
+
+
+async def _body(request: Request):
+    return await request.body()
+
+
+# Handlers that use the database are plain def: FastAPI runs them on worker threads, so a slow or stuck database
+# (or no free connection in the pool) never freezes the event loop and every other request. The body is read by the
+# async dependencies above.
 @app.post("/api/v1/events")
-async def receive_events(request: Request):
-    batch = await request.json()
+def receive_events(batch=Depends(_json)):
     if not isinstance(batch, list):
         raise HTTPException(422, "expected a list of events")
     new, rejected = 0, []
@@ -97,10 +107,9 @@ async def receive_events(request: Request):
 
 
 @app.post("/api/v1/evidence/{event_id}")
-async def receive_evidence(event_id: str, request: Request):
+def receive_evidence(event_id: str, data: bytes = Depends(_body)):
     if not UUID.match(event_id):
         raise HTTPException(422, "bad event_id")
-    data = await request.body()
     if len(data) > MAX_JPEG or not data.startswith(b"\xff\xd8"):
         raise HTTPException(422, "expected a JPEG under 5 MB")
     (EVIDENCE / f"{event_id}.jpg").write_bytes(data)
@@ -118,10 +127,9 @@ def get_evidence(event_id: str):
 
 
 @app.post("/api/v1/nodes/{node_id}/health")
-async def receive_health(node_id: str, request: Request):
+def receive_health(node_id: str, report=Depends(_json)):
     if not NODE_ID.match(node_id):
         raise HTTPException(422, "bad node_id")
-    report = await request.json()
     if not isinstance(report, dict):
         raise HTTPException(422, "expected a health report object")
     with pool.connection() as c:
@@ -192,9 +200,8 @@ def incident(incident_id: str):
 
 
 @app.post("/api/v1/incidents/{incident_id}/close")
-async def close_incident(incident_id: str, request: Request):
+def close_incident(incident_id: str, body=Depends(_json)):
     """An operator closes an incident after review. Body: {"by": "name", "note": "optional"}."""
-    body = await request.json()
     by = body.get("by") if isinstance(body, dict) else None
     note = body.get("note", "") if isinstance(body, dict) else ""
     if not isinstance(by, str) or not 0 < len(by.strip()) <= 64 or not isinstance(note, str) or len(note) > 500:
