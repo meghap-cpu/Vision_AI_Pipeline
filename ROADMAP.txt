@@ -84,7 +84,7 @@ MILESTONES
           [x] camera_slow / camera_slow_end - a cam under 90% of its fps for 2 min           (23 Nov)
           [x] incident_closed - why it closed (node restart, schedule pause, reviewed ...)   (19 Nov)
           [ ] (!) Java team's answers to the contract's open questions
-          [ ] tell the Java team about the new events (camera_slow, incident_closed) - update the contract
+          [~] tell the Java team about the new events: docs/kafka_contract_changes.md written, to send
           [ ] details object on system events (failover cam lists, disk free) - if agreed
           [x] PPE end event (no_hardhat_end, no_vest_end)                                    (18 Nov)
   [~] M9  Production-readiness review (module by module: robust, bounded, scalable, visible,
@@ -97,11 +97,15 @@ MILESTONES
               [x] .pyc files out of git, duplicate crop helper removed                       (20 Nov)
               [x] capacity measured (stress tests, see HANDOFF.md)                           (20-23 Nov)
               [x] slow cams seen and alerted                                                 (23 Nov)
-              [x] one command for all tests: tools/run_tests.sh [--hub] (24 files, ~40 sec) (23 Nov)
+              [x] one command for all tests: tools/run_tests.sh [--hub] (26 files, ~55 sec) (23 Nov)
               [x] Kafka photo race                                                           (23 Nov)
               [x] HANDOFF.md brought up to date, ROADMAP.txt into the repo                  (23 Nov)
               [x] power mode: MAXN stress test: PPE on all 16 at target, p95 2.16 s, 71 C; kept MAXN (23 Nov)
-              [ ] check: PPE open incidents stay near 0; spill alerts ~300/day -> ~0         (24 Nov)
+              [x] bugs: polygon zone, incident order, node warnings close, rejected events,
+                  hub settings in compose, vision.health in site time                        (23 Nov)
+              [x] risks: man-down 2nd alarm, rule clashes, hub event loop, spill letterbox   (23 Nov)
+              [x] feature log Days 17-21, walkthrough and design spec updated, deck fixes    (23 Nov)
+              [ ] check (tools/check_daily.sh): PPE open near 0; spill alerts ~0/day         (24 Nov)
   [ ] M10 Containerisation and Kubernetes (after the review)
           [x] container per node tested (docker compose) - works, flatter memory than bare   (Day 13-16)
           [ ] test plan: what we measure, how, what "best" means
