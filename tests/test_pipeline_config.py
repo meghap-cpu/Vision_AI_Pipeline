@@ -22,10 +22,17 @@ def run():
     assert missing == [("spill", os.path.join(d, "models", "spill_yolo26n_b16_fp16.engine"))], missing
     print("ok  engine paths read relative to their settings file; the missing spill engine is found before start-up")
 
-    m = {"name": "ppe", "gie_id": 3, "input": [3, 560, 560], "tensor": "image"}
+    m = {"name": "ppe", "gie_id": 3, "input": [3, 560, 560], "tensor": "image", "config": pgie}
     text = open(_preprocess_config(m, [7, 8], s)).read()
     assert "network-input-shape=2;3;560;560" in text and "src-ids=7;8" in text and "target-unique-ids=3" in text
     print("ok  PPE pre-processing settings: batch of 2, cameras 7 and 8, model 3")
+    assert "maintain-aspect-ratio=0" in text, "PPE (RF-DETR) is trained stretched: its config says 0, kept"
+    open(spill, "a").write("maintain-aspect-ratio=1\nsymmetric-padding=1\n")  # YOLO26 spill: trained letterboxed
+    text = open(_preprocess_config({"name": "spill", "gie_id": 4, "input": [3, 640, 640], "tensor": "images",
+                                    "config": spill}, [5, 6], s)).read()
+    assert "maintain-aspect-ratio=1" in text and "symmetric-padding=1" in text, \
+        "the model's own letterbox setting must reach the pre-processing (it was always stretched)"
+    print("ok  pre-processing letterboxes when the model's config says so (spill), stretches when it doesn't (PPE)")
     print("PASS: engine check and pre-processing settings, without DeepStream")
 
 

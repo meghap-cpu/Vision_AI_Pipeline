@@ -8,6 +8,8 @@ PREPROCESS_LIB = "/opt/nvidia/deepstream/deepstream/lib/gst-plugins/libcustom2d_
 def _preprocess_config(m, src_ids, settings):
     """nvdspreprocess settings that prepare model m's input only for the given camera indexes."""
     c, h, w = m["input"]
+    own = _ini(m.get("config"))  # letterbox or stretch as the model was trained (its nvinfer settings say which):
+    keep, pad = own.get("maintain-aspect-ratio", "0"), own.get("symmetric-padding", "0")  # YOLO26 spill 1, RF-DETR 0
     path = os.path.join(os.path.abspath(settings.data_dir), f"preprocess-{m['name']}.txt")
     with open(path, "w") as f:
         f.write(f"""[property]
@@ -17,8 +19,8 @@ network-input-order=0
 process-on-frame=1
 unique-id={100 + m['gie_id']}
 gpu-id=0
-maintain-aspect-ratio=0
-symmetric-padding=0
+maintain-aspect-ratio={keep}
+symmetric-padding={pad}
 processing-width={w}
 processing-height={h}
 scaling-buf-pool-size=6
@@ -43,6 +45,15 @@ custom-input-transformation-function=CustomAsyncTransformation
 process-on-roi=0
 """)
     return path
+
+
+def _ini(path):
+    """key=value lines of an nvinfer settings file ({} if missing)."""
+    try:
+        with open(path) as f:
+            return dict(l.strip().split("=", 1) for l in f if "=" in l and not l.lstrip().startswith("#"))
+    except (OSError, TypeError):
+        return {}
 
 
 def engine_file(config_path):
