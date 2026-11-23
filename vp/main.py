@@ -31,7 +31,7 @@ from vp.router import CropStore, Router, SnapshotRequests
 from vp.supervisor import ErrorCounter, RestartPolicy
 from vp.settings import load
 from vp.snapshots import Snapshots
-from vp.watchdog import CameraWatchdog
+from vp.watchdog import CameraWatchdog, SlowCameras
 from vp.vlm_watch import VLMWatch
 
 
@@ -97,6 +97,8 @@ def main(path="config/node.yaml"):
     snaps = Snapshots(outbox, os.path.join(settings.data_dir, "snapshots"))
     watchdog = CameraWatchdog([c.id for c in cams], outbox, settings.camera_offline_after_s,
                               settings.engine.get("camera_startup_grace_s", 60.0))
+    slow = SlowCameras({c.id: c.analysis_fps for c in cams}, outbox, settings.engine.get("camera_slow_share", 0.9),
+                       settings.engine.get("camera_slow_after_s", 120.0))
     uploader = Uploader(outbox, settings.hub["url"]) if settings.hub.get("url") else None
     retention = Retention(outbox, os.path.join(settings.data_dir, "snapshots"), settings.retention)
     if settings.vlm.get("url") and any(getattr(REGISTRY[uc], "uses_vlm", False) for c in cams for uc in c.use_cases):
@@ -114,6 +116,7 @@ def main(path="config/node.yaml"):
         "oldest_unsent_s": outbox.oldest_unsent_s, "photos_waiting": outbox.photos_waiting,
         "photos_refused": lambda: uploader.photos_refused if uploader else 0, "snapshot_drops": lambda: snaps.dropped,
         "cameras_offline": lambda: [cams[i].id for i, s in enumerate(watchdog.offline_since) if s is not None],
+        "cameras_slow": lambda: slow.now_below,  # under 90% of their analysis_fps now: [fps, target]
         "workers_alive": lambda: status.get("workers"), "unsent_alerts": outbox.unsent, "outbox_mb": outbox.size_mb,
         "snapshot_errors": lambda: snaps.errors, "node_rss_mb": lambda: status.get("rss_mb"),
         "snapshot_queue": lambda: snaps.q.qsize(), "pipeline_overruns": lambda: dict(overruns),
@@ -305,6 +308,10 @@ def main(path="config/node.yaml"):
         last["t"], last["f"] = now, frames.copy()
         status.update(fps={c.id: round(f, 1) for c, f in zip(cams, fps)},
                       workers={uc: w.process.is_alive() for uc, w in workers.items()})
+        offline = {cams[i].id for i, s in enumerate(watchdog.offline_since) if s is not None}
+        for ev in slow.check(status["fps"], now, offline):
+            stats["events"]["health:" + ev["class"]] += 1
+            print(f"health: {ev['camera_id']} {ev['class']} {ev['extra']}", flush=True)
         if mem_trace is not None and time.time() - mem_trace["t"] > 600:
             snap = tracemalloc.take_snapshot()
             if mem_trace["base"] is None:

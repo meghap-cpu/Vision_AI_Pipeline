@@ -100,8 +100,9 @@ def test_review(c):
 
 
 def test_publisher_sends_closes(c):
-    assert "incident_closed" in background.ENDS, "the publisher only sends info events that are ends"
-    print("ok  incident_closed is an end: shown as closed and sent to Kafka")
+    for end in ("incident_closed", "camera_slow_end"):
+        assert end in background.ENDS, f"{end}: the publisher only sends info events that are ends"
+    print("ok  incident_closed and camera_slow_end are ends: shown as closed and sent to Kafka")
 
 
 if __name__ == "__main__":
