@@ -240,22 +240,24 @@ def main(path="config/node.yaml"):
                 surface = None
                 if want or any(spec for _, spec in plan):  # map the frame's pixels only when someone needs them now
                     surface = pyds.get_nvds_buf_surface(hash(buf), fm.batch_id)
-                for uc, spec in plan:
-                    item = frame
-                    if spec is not None:  # this plugin's pixels are due: only its zone
-                        zone, mode, _, max_w = spec
-                        px = crop_color(surface, zone, max_w) if mode == "color" else crop_zone(surface, zone)
-                        item = replace(frame, pixels=px)
-                    try:
-                        workers[uc].frames_q.put_nowait(item)
-                    except queue.Full:
-                        stats["dropped"] += 1
-                        router.drop(uc)
-                if want:  # copy this camera's pixels once, for the events waiting on a snapshot
-                    rgba = np.array(surface, copy=True, order="C")
-                    snaps.submit([e for e, _ in want], rgba, objs, [ev for _, ev in want])
-                if surface is not None:
-                    pyds.unmap_nvds_buf_surface(hash(buf), fm.batch_id)
+                try:
+                    for uc, spec in plan:
+                        item = frame
+                        if spec is not None:  # this plugin's pixels are due: only its zone
+                            zone, mode, _, max_w = spec
+                            px = crop_color(surface, zone, max_w) if mode == "color" else crop_zone(surface, zone)
+                            item = replace(frame, pixels=px)
+                        try:
+                            workers[uc].frames_q.put_nowait(item)
+                        except queue.Full:
+                            stats["dropped"] += 1
+                            router.drop(uc)
+                    if want:  # copy this camera's pixels once, for the events waiting on a snapshot
+                        rgba = np.array(surface, copy=True, order="C")
+                        snaps.submit([e for e, _ in want], rgba, objs, [ev for _, ev in want])
+                finally:  # whatever went wrong above, the frame is never left mapped
+                    if surface is not None:
+                        pyds.unmap_nvds_buf_surface(hash(buf), fm.batch_id)
             try:
                 l_frame = l_frame.next
             except StopIteration:

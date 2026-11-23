@@ -26,6 +26,8 @@ def test_thorough_check():
         "schedule or timezone": variant(**{"0__motion": {"schedule": [{"from": "08:00", "to": "17:00"}],
                                                          "timezone": "Mars/Olympus_Mons"}}),
         "needs a VLM": variant(**{"0__fire_smoke": {}}),
+        # motion, housekeeping and fire crop a rectangle on the video thread: a polygon there broke every batch
+        "zone must be a box": variant(**{"0__motion": {"zone": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5]]}}),
         "not on this node": dict(copy.deepcopy(BASE), models=[{"name": "ppe", "gie_id": 3, "cameras": ["cam07"]}]),
         "gie_id must be unique": dict(copy.deepcopy(BASE), models=[{"name": "a", "gie_id": 3}, {"name": "b", "gie_id": 3}]),
     }
@@ -35,6 +37,7 @@ def test_thorough_check():
         except ValueError as e:
             assert expect in str(e), (expect, str(e))
     from_dict(variant(**{"0__crowd": {"zone": [0, 0, 1, 1]}}))
+    from_dict(variant(**{"0__ppe": {"zones": [[[0.1, 0.1], [0.5, 0.1], [0.5, 0.5]]]}}))  # polygons in zones: fine
     print(f"ok  thorough check refuses all {len(bad)} kinds of bad settings, with the reason; good settings pass")
 
 

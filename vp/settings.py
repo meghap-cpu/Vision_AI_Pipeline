@@ -69,8 +69,13 @@ def check(s, check_files=False):
             for z in zones if isinstance(zones, list) else [zones]:
                 if (why := _zone_problem(z)):
                     out.append(f"{c.id} {uc}: zone {why}")
-            if p.get("zone") is not None and (why := _zone_problem(p["zone"])):
-                out.append(f"{c.id} {uc}: zone {why}")
+            if p.get("zone") is not None:  # one zone = a rectangle the probe crops (motion, housekeeping, fire)
+                z = p["zone"]
+                if not (isinstance(z, (list, tuple)) and len(z) == 4 and all(isinstance(v, (int, float)) for v in z)):
+                    out.append(f"{c.id} {uc}: zone must be a box [x1, y1, x2, y2], got {str(z)[:40]} "
+                               "(polygons go in zones, for the use cases that take them)")
+                elif (why := _zone_problem(z)):
+                    out.append(f"{c.id} {uc}: zone {why}")
             try:
                 Schedule(p.get("schedule"), p.get("timezone"))
             except Exception as e:
