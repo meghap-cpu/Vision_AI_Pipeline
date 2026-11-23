@@ -14,7 +14,8 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - Test cameras: `tools/start_test_cameras.sh 16` (mediamtx + ffmpeg loops, RTSP :8554); stand-in VLM: `nohup /usr/bin/python3 tools/standin_vlm.py --port 8001 --delay 1.7 > /tmp/standin_vlm.log 2>&1 &` (default answer now covers fire, harness, helmet, vest; `/tmp/standin_vlm.json` overrides it)
 - **After any reboot: start the test cameras and the stand-in VLM first.** They are not services. Day 12 started with the Jetson rebooted at 10:38 and both missing, which looked like 16 dead cameras and false worker-at-height alerts.
 - Real VLM: vLLM Qwen3-VL-4B on a separate Jetson `192.168.0.119:8010` (currently DOWN)
-- eMMC 57 GB, **7.7 GB free on Day 12** (was 9–12 GB). Likely old hub images from `--build`; check `docker image prune` before the next soak. NVMe SSD not fitted yet (needed for the 21 GB pipeline container)
+- eMMC 57 GB, **only ~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), hub photos 3 GB (`EVIDENCE_MAX_GB=3` in `hub/.env`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 7 days (~0.4 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. After every rebuild: `docker image prune -f`. NVMe SSD not fitted yet (needed for the 21 GB pipeline container). Up to the user: `~/miniforge3` 5.4 GB, `~/vision-pipeline.zip`
+- Power mode **MODE_50W** (`nvpmodel -q` = 3): GPU capped at 816 MHz; MAXN allows 1300 MHz. All capacity numbers below are at 50W
 - Times: Jetson clock is IST (+05:30); hub/Kafka times are Dubai (+04:00, `SITE_TZ`)
 
 ## Architecture on the node (`vp/`)
@@ -50,6 +51,20 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - Alert time targets are set by us per incident type (market research + severity), not by the manager. Table with `[__ sec]` in the design guide
 - PPE = helmet + vest by model. Worker at height = harness + helmet + vest by VLM
 - Worker at height: Low on entry (after 5 s dwell), High on any missing item; video clips later; tracker "let's see"
+
+## Measured capacity (one Jetson, 16 cameras, MODE_50W, 20–23 Nov)
+
+| Load | fps (target 5; cam00 10) | GPU (30 s avg) | Alert delay p50 / p95 | Dropped |
+|---|---|---|---|---|
+| Normal (PPE model on cam07, cam08) | all at target | 46–63% | 1.4–1.5 / 2.1–2.2 s | 0 |
+| PPE model on all 16, every frame | 4.7–5.0 (cam00 ~5) | 80–99% | 2.2 / 3.0 s | 0 |
+| PPE model on all 16, every 2nd frame (`interval: 1`) | slid 5.1 → 3.7 in 9 min | 96–99% | 2.45 / 3.45 s | 0 |
+
+- All cameras share one pipeline: when the GPU is full they all slow together (all showed the same 4.2), not one camera. `interval: 1` saved nothing (worse, not explained; maybe heat). Levers left: MAXN, fewer PPE cameras
+- `camera_slow` (warning) is raised when a camera's 2 min median is under 90% of its target; `cameras_slow` in the health report shows it live
+- GPU %: busy time, not saturation; fps against target is the real measure. Nothing is counted as "dropped" when frames are simply not taken in
+- VLM: only the stand-in (`--delay 1.7`, always "compliant"); real VLM capacity not measured. Height unverified per day: mostly `too_small` (~1,400), `no_answer` ~530 (near-edge 3 s limit)
+- Node memory flat at ~4.2 GB under stress
 
 ## Sizing for 100 cameras (estimate)
 
