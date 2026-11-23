@@ -5,7 +5,34 @@ from vp.plugins.ppe import PPEPlugin
 from vp.rules import expand
 
 
+def test_clash():
+    """Two rules (or two places of one rule) for one use case on one camera: the plugin takes one setting, so the
+    last silently replaced the first. Now refused with the reason (the node keeps its current settings)."""
+    import copy
+    from vp.settings import from_dict
+    base = {"node_id": "n", "site_id": "s", "engine": {"max_batch": 4, "height": 720},
+            "cameras": [{"id": "cam01", "uri": "x"}], "detection_types": {"crowd": {}, "ppe": {}},
+            "rules": [{"name": "Gate crowd", "detection": "crowd", "instances": [{"camera": "cam01", "instance": "Gate"}]},
+                      {"name": "Yard crowd", "detection": "crowd", "instances": [{"camera": "cam01", "instance": "Yard"}]}]}
+    for case in ("two rules", "two places of one rule", "two rules for one PPE item"):
+        raw = copy.deepcopy(base)
+        if case == "two places of one rule":
+            raw["rules"] = [dict(raw["rules"][0], instances=[{"camera": "cam01", "instance": "Gate"},
+                                                             {"camera": "cam01", "instance": "Yard"}])]
+        if case == "two rules for one PPE item":
+            raw["rules"] = [{"name": n, "detection": "ppe", "item": "vest", "instances": [{"camera": "cam01"}]}
+                            for n in ("Vest A", "Vest B")]
+        try:
+            from_dict(raw); raise AssertionError(f"accepted: {case}")
+        except ValueError as e:
+            assert "cam01" in str(e) and "one camera" in str(e), (case, str(e))
+    ok = copy.deepcopy(base); ok["rules"][1]["status"] = "Draft"  # a draft doesn't run: no clash
+    from_dict(ok)
+    print("ok  two rules for one use case (or PPE item) on one camera are refused with both names, not overwritten")
+
+
 def run():
+    test_clash()
     raw = {"engine": {"height": 720},
            "cameras": [{"id": "cam08", "uri": "x"}, {"id": "cam11", "uri": "y"}],
            "detection_types": {"ppe": {"model": "PPE", "version": "v2.3", "confidence": 0.75, "stability": [8, 10],
