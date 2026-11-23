@@ -103,7 +103,9 @@ class ManDownPlugin(Plugin):
         events = []
         people = [o for o in frame.objects if o.source == 1 and o.class_id == 0]
         self.counts["handovers"] += len(self.handover(self.people, people, frame.ts, "seen",
-                                                      busy=lambda st: st["alerted"]))
+                                                      busy=lambda st: st["alerted"],
+                                                      # a fallen person doesn't move: alarmed, they are them up to lost_s
+                                                      within=lambda st: self.lost_s if st["alerted"] else self.handover.within_s))
         for o in people:
             st = self.people.setdefault(o.track_id, {"ema": 0.0, "valid": frame.ts, "down": None, "up": None,
                                                      "alerted": False, "last_alert": -1e9})

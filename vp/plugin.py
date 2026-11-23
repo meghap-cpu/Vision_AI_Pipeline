@@ -61,16 +61,17 @@ class Handover:
         self.within_s, self.young_s, self.min_iou = within_s, young_s, min_iou
         self.first = {}  # track_id -> first seen, young IDs only (bounded: older ones are dropped)
 
-    def __call__(self, states, objs, ts, seen, busy=lambda st: False, present=None):
+    def __call__(self, states, objs, ts, seen, busy=lambda st: False, present=None, within=None):
         """states: {track_id: state} with the person's last "box" and, under `seen`, when they were last seen.
         objs: the candidates; present: every track ID on the frame (default: objs'), as someone still in view is
-        not lost. Returns {new_id: old_id}."""
+        not lost. within: a person's own window (default within_s), e.g. longer for someone already alarmed.
+        Returns {new_id: old_id}."""
         present = {o.track_id for o in objs} if present is None else present
         for tid in present:
             self.first.setdefault(tid, ts)
         self.first = {t: f for t, f in self.first.items() if ts - f <= self.young_s}
         lost = [(tid, st) for tid, st in states.items()
-                if tid not in present and "box" in st and ts - st[seen] <= self.within_s]
+                if tid not in present and "box" in st and ts - st[seen] <= (within(st) if within else self.within_s)]
         if not lost:
             return {}
         new = [o for o in objs if o.track_id not in states or (o.track_id in self.first and not busy(states[o.track_id]))]

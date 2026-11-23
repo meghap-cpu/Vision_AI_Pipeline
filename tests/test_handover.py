@@ -78,6 +78,17 @@ def test_man_down():
     assert [(e["class"], e["extra"].get("why")) for e in got] == [("man_down", None), ("man_down_end", "recovered")], got
     assert got[0]["incident"] == got[1]["incident"], "one incident"
     print("ok  man down: hidden for 5 s, back with a new ID -> the same alarm carries on and ends as recovered")
+    p = ManDownPlugin("c", {})                 # an alarmed person hidden longer than handover_s (10 s), under lost_s
+    got = md.run_plugin(p, 10, lambda t: [md.person(1, md.UPRIGHT, lying=True)])
+    got += md.run_plugin(p, 30, lambda t: [], start=10)  # a vehicle parks in front for 30 s
+    got += md.run_plugin(p, 20, lambda t: [md.person(2, md.UPRIGHT, lying=True)], start=40)  # still there, new ID
+    assert [e["class"] for e in got] == ["man_down"], f"one alarm, not a second one for the same person: {got}"
+    p = ManDownPlugin("c", {})                 # someone NOT alarmed yet keeps the short window
+    md.run_plugin(p, 3, lambda t: [md.person(1, md.UPRIGHT, lying=True)])
+    md.run_plugin(p, 30, lambda t: [], start=3)
+    md.run_plugin(p, 1, lambda t: [md.person(2, md.UPRIGHT, lying=True)], start=33)
+    assert 2 in p.people and p.people[2]["down"] is None, "fresh after 30 s: not taken over (would carry down from t=1)"
+    print("ok  man down: an alarmed person hidden 30 s (under lost_s) is still the same alarm; others keep handover_s")
 
 
 def test_ppe():
