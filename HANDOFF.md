@@ -74,8 +74,9 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 ## Production-readiness review (from 16 Nov)
 
 Per module: read fully → list failures → agree fixes → change with tests (new tests fail on the old code) → deploy and check live → commit. Checklist: robust, bounded, scalable, visible, clean and simple, tested.
-- Done: modules 1–17 on the node (settings, pipeline, probe, main loop, worker, plugins, VLM, delivery, health, watchdog), then hub and system: orphan incidents closed, tracker ID switches, `.pyc` out of git, slow cameras, test runner, Kafka photo wait
-- Left in round 5: MAXN decision (stress test at MAXN first); check tomorrow that PPE open incidents stay near 0 and spill alerts fell from ~300/day to ~0
+- Done: modules 1–17 on the node (settings, pipeline, probe, main loop, worker, plugins, VLM, delivery, health, watchdog), then hub and system: orphan incidents closed, tracker ID switches, `.pyc` out of git, slow cameras, test runner, Kafka photo wait; 23 Nov bug list (polygon zone, incident order, node warnings close on restart, rejected events, hub settings, health time); MAXN kept; risks checked: man-down second alarm after a long hide, rule clashes refused, hub handlers off the event loop, spill letterboxed again
+- Accepted, not changed (23 Nov): settings rolled back after 3 starts that fail for another reason (visible as `settings_rolled_back`; save again); `vlm_down` only means unreachable, a VLM that answers `/models` but fails questions shows only in health counts (decide with the real VLM); dashboard "open" looks back 24 h (30 days = 1.6 s per refresh; 1 orphan `node_down` from 12 Nov was the only one hidden, closed quietly)
+- Left in round 5: check 24 Nov that PPE open incidents stay near 0 and spill alerts stay ~0/day now spill is letterboxed (`tools/check_daily.sh`); spill boxes after letterboxing not yet seen on a real spill
 
 ## Open items
 
@@ -101,13 +102,12 @@ Per module: read fully → list failures → agree fixes → change with tests (
 
 - Feature log: https://claude.ai/artifact/86Jomn6Vv4MAWmZ6MRhYbk
 - Design guide: https://claude.ai/artifact/RdQb3WdEg6U8rgyYyKD2Jg
-- Deck (slide 9 "every edge node gets its own VLM" is out of date): https://claude.ai/artifact/Ky3zpQfxcAWD8iCEjefEPt
+- Deck (out of date; corrections in `design-docs/Containerising the vision platform - corrections 23 Nov.md`): https://claude.ai/artifact/Ky3zpQfxcAWD8iCEjefEPt
 - Kafka contract: https://claude.ai/artifact/LKrkVbiUJXrqgiu3a2WpgH
 
 ## Next steps
 
-1. MAXN stress test, then decide the power mode.
-2. Tomorrow's checks (PPE open incidents, spill alerts per day).
-3. Kafka contract: add camera_slow, incident_closed and the photo wait for the Java team.
-4. When .119 is back: VLM benchmark, vest check, realistic run.
-5. Kubernetes round (K3s), once the review is done.
+1. 24 Nov: `tools/check_daily.sh` (PPE open incidents, spill alerts per day, slow cams, refused events, temperatures at MAXN).
+2. Send `docs/kafka_contract_changes.md` to the Java team; paste the updated docs from `design-docs/` into the living documents.
+3. When .119 is back: VLM benchmark, vest check, realistic run.
+4. Kubernetes round (K3s), once the review is done.

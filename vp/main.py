@@ -29,7 +29,6 @@ from vp.remote_config import GOOD_AFTER_S, RESTART_CODE, load_node, mark_good, w
 from vp.pipeline_config import missing_engines
 from vp.router import CropStore, Router, SnapshotRequests
 from vp.supervisor import ErrorCounter, RestartPolicy
-from vp.settings import load
 from vp.snapshots import Snapshots
 from vp.watchdog import CameraWatchdog, SlowCameras
 from vp.vlm_watch import VLMWatch
