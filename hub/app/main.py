@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS events (
   confidence real, track_id bigint, has_evidence boolean NOT NULL DEFAULT false, extra jsonb,
   rule text, instance text, model text, published boolean NOT NULL DEFAULT false,
   received timestamptz NOT NULL DEFAULT now());
+ALTER TABLE events ADD COLUMN IF NOT EXISTS photo_expected boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS events_incident ON events (incident_id);
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts DESC);
 CREATE INDEX IF NOT EXISTS events_unpublished ON events (received) WHERE NOT published;
@@ -79,12 +80,13 @@ async def receive_events(request: Request):
                 with c.transaction():  # one bad event is rejected on its own; the rest of the batch is kept
                     cur = c.execute(
                         "INSERT INTO events (event_id, incident_id, ts, site_id, node_id, camera_id, use_case, class, "
-                        "severity, confidence, track_id, extra, rule, instance, model) "
-                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (event_id) DO NOTHING",
+                        "severity, confidence, track_id, extra, rule, instance, model, photo_expected) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (event_id) DO NOTHING",
                         (e["event_id"], e.get("incident_id") or e["event_id"], e["timestamp"], e.get("site_id"),
                          e.get("node_id"), e["camera_id"], e["use_case"], e["class"], e.get("severity", "info"),
                          e.get("confidence"), track if isinstance(track, int) and 0 <= track < 2 ** 63 else None,
-                         json.dumps(e.get("extra", {})), e.get("rule"), e.get("instance"), e.get("model")))
+                         json.dumps(e.get("extra", {})), e.get("rule"), e.get("instance"), e.get("model"),
+                         bool(e.get("snapshot_ref"))))  # the node sends the photo right after: the publisher waits
                     new += cur.rowcount
                     if cur.rowcount and e["class"] in RESETS and e.get("node_id"):  # the plugin started fresh
                         background.close_open(c, e["class"], datetime.fromisoformat(e["timestamp"]),

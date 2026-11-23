@@ -27,6 +27,7 @@ HEALTH_EVERY_S = int(os.environ.get("HEALTH_EVERY_S", "60"))
 PUBLIC_URL = os.environ.get("HUB_PUBLIC_URL", "http://localhost:8100").rstrip("/")
 SITE_TZ = ZoneInfo(os.environ.get("SITE_TZ", "UTC"))
 DOWN_AFTER_S = int(os.environ.get("NODE_DOWN_AFTER_S", "120"))
+PHOTO_WAIT_S = float(os.environ.get("PHOTO_WAIT_S", "3"))  # an alert waits this long at most for its photo
 # Clean-up (3rd background job): evidence photos and old events, like the nodes' own retention
 EVIDENCE = Path(os.environ.get("EVIDENCE_DIR", "/data/evidence"))
 CONFIGS = Path(os.environ.get("CONFIG_DIR", "/data/configs"))
@@ -114,6 +115,20 @@ def _message(r):
     return to_safety_alert(e, evidence_base=f"{PUBLIC_URL}/api/v1/evidence/")
 
 
+def ready(c, limit=200):
+    """Unpublished events ready for Kafka, oldest first (info noise is marked published, never sent). An alert whose
+    photo is on its way (the node said so; it comes ~15 ms later, at worst ~1 s) waits for it, at most PHOTO_WAIT_S,
+    so the message carries its snapshot link; later events of the same incident wait behind it, so Kafka never gets
+    an end before its start."""
+    c.execute("UPDATE events SET published = true WHERE NOT published "
+              "AND severity NOT IN ('warning', 'critical') AND NOT (class = ANY(%s))", (ENDS,))
+    return c.execute("""
+        SELECT * FROM events e WHERE NOT published AND NOT EXISTS (
+          SELECT 1 FROM events w WHERE w.incident_id = e.incident_id AND NOT w.published AND w.photo_expected
+            AND NOT w.has_evidence AND w.received <= e.received AND w.received > now() - make_interval(secs => %s))
+        ORDER BY received LIMIT %s""", (PHOTO_WAIT_S, limit)).fetchall()
+
+
 def _publisher(pool):
     from confluent_kafka import Producer
     producer = Producer({"bootstrap.servers": BOOTSTRAP, "acks": "all", "enable.idempotence": True,
@@ -122,9 +137,7 @@ def _publisher(pool):
     while True:
         try:
             with pool.connection() as c:
-                c.execute("UPDATE events SET published = true WHERE NOT published "   # info noise: never published
-                          "AND severity NOT IN ('warning', 'critical') AND NOT (class = ANY(%s))", (ENDS,))
-                rows = c.execute("SELECT * FROM events WHERE NOT published ORDER BY received LIMIT 200").fetchall()
+                rows = ready(c)
             if not rows:
                 time.sleep(1)
                 continue

@@ -18,10 +18,16 @@ assert URL.rsplit("/", 1)[1] == "vision_test", "tests only run on the scratch da
 T0 = datetime(2026, 11, 19, 10, 0, tzinfo=timezone.utc)
 
 
-def add(c, incident, cls, severity, ts, node="n1", camera="cam1", use_case="motion"):
+def add(c, incident, cls, severity, ts, node="n1", camera="cam1", use_case="motion", published=True, ago_s=0,
+        photo_expected=False):
+    eid = uuid.uuid4()
     c.execute("INSERT INTO events (event_id, incident_id, ts, node_id, camera_id, use_case, class, severity, extra, "
-              "rule, published) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '{}', 'Rule X', true)",
-              (uuid.uuid4(), incident, ts, node, camera, use_case, cls, severity))
+              "rule, published, received) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '{}', 'Rule X', %s, "
+              "now() - make_interval(secs => %s))",
+              (eid, incident, ts, node, camera, use_case, cls, severity, published, ago_s))
+    if photo_expected:  # a column added later: set apart, so the other tests also run on the old schema
+        c.execute("UPDATE events SET photo_expected = true WHERE event_id = %s", (eid,))
+    return eid
 
 
 def closes(c, incident):
@@ -105,10 +111,31 @@ def test_publisher_sends_closes(c):
     print("ok  incident_closed and camera_slow_end are ends: shown as closed and sent to Kafka")
 
 
+def test_publisher_waits_for_photo(c):
+    fresh(c)
+    def ready():
+        return [(r["incident_id"], r["class"]) for r in background.ready(c)]
+    w = add(c, "W photo coming", "no_vest", "warning", T0, published=False, ago_s=1, photo_expected=True)
+    add(c, "W photo coming", "no_vest_end", "info", T0, published=False)  # its end, right behind it
+    x = add(c, "X photo here", "no_vest", "warning", T0, published=False, ago_s=1, photo_expected=True)
+    c.execute("UPDATE events SET has_evidence = true WHERE event_id = %s", (x,))
+    add(c, "Y photo lost", "no_vest", "warning", T0, published=False, ago_s=background.PHOTO_WAIT_S + 1,
+        photo_expected=True)
+    add(c, "Z no photo", "camera_offline", "warning", T0, published=False, ago_s=2)
+    got = ready()
+    assert sorted(got) == [("X photo here", "no_vest"), ("Y photo lost", "no_vest"), ("Z no photo", "camera_offline")], got
+    c.execute("UPDATE events SET has_evidence = true WHERE event_id = %s", (w,))  # the photo arrives
+    got = ready()
+    assert got.index(("W photo coming", "no_vest")) < got.index(("W photo coming", "no_vest_end")), got
+    print(f"ok  publisher: an alert whose photo is on its way waits for it (at most {background.PHOTO_WAIT_S:g} s) and "
+          "its end waits behind it; with the photo, without one expected, or after the wait it goes")
+
+
 if __name__ == "__main__":
     test_restart_helpers()
     with psycopg.connect(URL, row_factory=dict_row, autocommit=True) as conn:
-        for t in (test_node_restart, test_camera_reset, test_quiet_cleanup, test_review, test_publisher_sends_closes):
+        for t in (test_node_restart, test_camera_reset, test_quiet_cleanup, test_review, test_publisher_sends_closes,
+                  test_publisher_waits_for_photo):
             t(conn)
         conn.execute("DROP TABLE IF EXISTS events, nodes")
     print("PASS: incidents whose end can no longer come are closed: node restart, camera reset, review, cleanup")

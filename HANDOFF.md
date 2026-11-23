@@ -1,56 +1,58 @@
-# Vision platform: handoff (as of Day 12, 10 Nov 2026)
+# Vision platform: handoff (as of 23 Nov 2026)
 
-Read this first. It carries the work from the previous chats (Days 1–12).
+Read this first. It carries the work from the previous chats. Milestones and to-dos: `ROADMAP.txt` (last updated
+16 Nov, kept in `~/Downloads`, not yet in the repo).
 
 ## Goal
 
-AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → hub (collect) → Kafka `safety.alerts` → CampNeuron (incidents, escalation). Settings flow back: CampNeuron rule engine → hub → nodes. Target: **~100 cameras**, ~16 per edge Jetson, alerts within seconds, unattended for days, nothing lost when the network or hub drops. Target picture: the "journey of a frame" diagram (11 steps) and the 3-container sketch the user shared on Day 12.
+AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → hub (collect) → Kafka `safety.alerts` → CampNeuron (incidents, escalation). Settings flow back: CampNeuron rule engine → hub → nodes. Target: **~100 cameras**, ~16 per edge Jetson, alerts within seconds, unattended for days, nothing lost when the network or hub drops. Later: Kubernetes (K3s) across the Jetsons, as its own round after the review.
 
-## Environment (pilot Jetson, everything runs here)
+## Machines
 
-- Jetson AGX Orin 64GB · JetPack 6.2.1 · L4T R36.4.7 · CUDA 12.6 · TensorRT 10.3 · DeepStream 7.1 · pyds 1.2.0 · system Python 3.10 (`/usr/bin/python3`, run with `conda deactivate`)
-- Project: `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`, pushed Day 12; `data/`, `models/`, logs, `hub/.env` ignored)
-- Models and engines: `~/vision-trial/` (YOLO26s, PPE merged RF-DETR, RTMPose); test clip `tools/test_clip.mp4`
-- Test cameras: `tools/start_test_cameras.sh 16` (mediamtx + ffmpeg loops, RTSP :8554); stand-in VLM: `nohup /usr/bin/python3 tools/standin_vlm.py --port 8001 --delay 1.7 > /tmp/standin_vlm.log 2>&1 &` (default answer now covers fire, harness, helmet, vest; `/tmp/standin_vlm.json` overrides it)
-- **After any reboot: start the test cameras and the stand-in VLM first.** They are not services. Day 12 started with the Jetson rebooted at 10:38 and both missing, which looked like 16 dead cameras and false worker-at-height alerts.
-- Real VLM: vLLM Qwen3-VL-4B on a separate Jetson `192.168.0.119:8010` (currently DOWN)
-- eMMC 57 GB, **only ~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), hub photos 3 GB (`EVIDENCE_MAX_GB=3` in `hub/.env`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 7 days (~0.4 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. After every rebuild: `docker image prune -f`. NVMe SSD not fitted yet (needed for the 21 GB pipeline container). Up to the user: `~/miniforge3` 5.4 GB, `~/vision-pipeline.zip`
+| Jetson | Role now |
+|---|---|
+| .139 pilot (AGX Orin 64GB) | hub + node `pilot-01` (16 test cameras); everything below runs here |
+| .154 (931 GB SSD) | busy with a colleague's GPU work; our hub and `pilot-02` there are stopped (16 Nov). Lesson: the hub needs its own Jetson |
+| .119 | real VLM (vLLM Qwen3-VL-4B, :8010): hung, needs a restart at the Jetson |
+
+## Environment (pilot)
+
+- JetPack 6.2.1 · L4T R36.4.7 · CUDA 12.6 · TensorRT 10.3 · DeepStream 7.1 · pyds 1.2.0 · system Python 3.10 (`/usr/bin/python3` with `PYTHONDONTWRITEBYTECODE=1`; not conda)
+- Project `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`; `data/`, `models/`, logs, `hub/.env` ignored). Models and engines in `models/` (container builds its own in `models/trt-10.3.0.26`)
+- **Node runs as a container**: `docker/compose.node.yaml` (systemd `vision-node` is disabled; `tools/run_node.sh` for dev). Memory flat in the container (+34 MB/day over 66 h; the bare node grew 0.5–1.6 GB/day)
+- Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `tools/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`
 - Power mode **MODE_50W** (`nvpmodel -q` = 3): GPU capped at 816 MHz; MAXN allows 1300 MHz. All capacity numbers below are at 50W
+- Disk: eMMC 57 GB, **~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), node outbox 2 days, hub photos 3 GB (`EVIDENCE_MAX_GB=3`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 1 day (`retention.ms` on the topic; deletes whole pieces of up to 1 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. Up to the user: `~/miniforge3` 5.4 GB, `~/vision-pipeline.zip`. NVMe SSD still not fitted
 - Times: Jetson clock is IST (+05:30); hub/Kafka times are Dubai (+04:00, `SITE_TZ`)
 
-## Architecture on the node (`vp/`)
+## Deploy and test
 
-- `main.py` – DeepStream trunk: nvurisrcbin per camera (reconnect every 10 s; one camera retried about every 3 s) → nvstreammux → PGIE YOLO26s → nvtracker (NvSORT) → PPE PGIE (whole frame, helmet + vest only) → RTMPose SGIE → probe → plugin worker processes; memory guard (exit 3 above 8 GB)
-- `settings.py` + `rules.py` – CampNeuron `detection_types` + `rules` → per-camera `use_cases`. A rule's severity overrides plugin warning/critical, so **keep "Harness at Height" severity blank** (it has its own levels)
-- `remote_config.py` – settings from the hub, local copy `data/config_cache.yaml`, exit 3 on change
-- `worker.py` – one process per use case; schedules
-- `watchdog.py` – camera_offline (warning) / camera_online now share one incident (`pilot-01:camXX:health:offline:<since>`); camera_online closes it
-- Plugins: motion, crowd, housekeeping, ppe (helmet + vest), man_down, fire_smoke (VLM), worker_at_height (VLM), test
-- **worker_at_height (Day 12, as the original repo + vest):** VLM checks harness, helmet, vest; any one missing = violation. `at_height_entered` = Low (sent as warning) after `entered_after_s` (5 s) in the zone, skipped if already High; `at_height_violation` / `at_height_critical` (near edge) / `at_height_unverified` (no answer in 10 s, 3 s near edge) = High (critical). On leaving: Low-only incident closes (`at_height_end`); one that reached High stays open for review (`at_height_left`, info, not an END). Re-check every 300 s inside the same incident
-- `outbox.py`, `uploader.py`, `snapshots.py`, `retention.py` (warns `disk_low` under 2 GB free, hourly; never deletes undelivered), `health.py` (every 30 s), `alert_format.py`, `vlm.py`, `schedule.py`
-- Run: systemd `vision-node` (starts `config/bootstrap.yaml` at boot); `tools/run_node.sh` for dev
-- Drills: `tools/net_drill.sh [s]` (blocks ports 8100/8554/8001 on lo, always restores, then restarts the ffmpeg loops), `tools/disk_drill.sh [leave_gb] [hold_s]` (fills to leave_gb free, always frees)
+- Node code: `docker compose -f docker/compose.node.yaml up -d --build` (from the project folder)
+- Hub code: `cd hub && docker compose up -d --build api-dashboard` (`.env` changes: `docker compose up -d api-dashboard`)
+- **After every build: `docker image prune -f`** (each build leaves the old ~5 GB image behind)
+- Node settings: `hub/configs/pilot-01.yaml`. **Saving it deploys it: the node restarts by itself.** Bad settings are refused with reasons; last known good kept; rollback after 3 failed starts
+- All tests: `tools/run_tests.sh` (node, ~40 s, no GPU) or `tools/run_tests.sh --hub` (adds the hub tests on the scratch database `vision_test`, never the live one). Exit 1 on any failure
+- Postgres: `sg docker -c "docker compose exec -T postgres psql -U vision -d vision -c \"…\""` from `hub/` (more reliable than the Kafka console consumer)
+- Replays without the GPU: `tools/record_poses.py [--ppe]` records boxes/poses from a clip, `tools/replay.py` feeds them to a plugin
 
-## Hub on the Jetson (`hub/`, docker compose)
+## Node (`vp/`)
 
-- `api-dashboard` (FastAPI) + `postgres` + local `kafka`, port 8100
-- `app/background.py`: Kafka publisher (warning/critical + ENDS only; info is marked published without sending), node monitor. `ENDS` now includes `camera_online`
-- `app/alert_format.py`: camera health → rule "Camera health", node → "Edge node health" (Day 11 fix, confirmed applied and rebuilt Day 12)
-- `hub/.env`: **NODE_DOWN_AFTER_S=90** on the test hub (30 equalled the report interval and gave false node_down/up in the same second); 120 in production. Changing `.env` needs `docker compose up -d api-dashboard`
-- Postgres check: `sg docker -c "docker compose exec -T postgres psql -U vision -d vision -c \"…\""` (faster and more reliable than reading Kafka with the console consumer, which hangs)
-- `/api/v1/incidents` LIMIT 100 is filled by crowd incidents from the looping test clip; query Postgres to find a specific incident
+- `main.py` + `pipeline.py`: nvurisrcbin per camera → nvstreammux → YOLO26s → nvtracker (NvSORT) → PPE model (whole frame, helmet + vest, only on listed cameras, `interval` possible) → RTMPose → probe (never raises into DeepStream; leaky queues count overruns) → `router.py` → one worker process per use case (`worker.py`; bad settings stay with their camera, fresh plugin after 10 errors in a row, `plugin_reset`)
+- `settings.py`, `rules.py`, `remote_config.py`: CampNeuron `detection_types` + `rules` → per-camera use cases; settings from the hub, local copy. A rule's severity overrides the plugin's, so **keep "Harness at Height" severity blank**
+- Plugins: motion, crowd, housekeeping, ppe, man_down, spill (YOLO26n, cam05/cam06), fire_smoke (VLM), worker_at_height (VLM). Every start has an end (`*_end`); `plugin.py` has the shared `iou` and `Handover`: a new tracker ID where a person was just lost takes over their timers and open incident (ppe/height 3 s, man down 10 s)
+- worker_at_height: Low after 5 s in the zone; High when harness, helmet or vest is missing (VLM), or unverified (no answer in 10 s, 3 s near the edge; too small to judge). A High incident stays open for review
+- `vlm.py` (8 s timeout, one client per use case, busy refuses instead of queueing, backup VLM address), `vlm_watch.py` (one `vlm_down` / `vlm_up` per VLM server)
+- `watchdog.py`: `camera_offline` / `camera_online` (start-up grace, steady video before online) and `camera_slow` / `camera_slow_end` (2 min median under 90% of the camera's fps)
+- `outbox.py` (SQLite, nothing lost), `uploader.py` (events first, photos after, never blocking), `snapshots.py`, `retention.py` (`disk_low` / `disk_ok`; never deletes undelivered), `health.py` (every 30 s; one failing value never stops the report), `supervisor.py` (restart backoff), memory guard (exit 3 above 8 GB)
 
-## Proven (pilot gate)
+## Hub (`hub/`, docker compose: `api-dashboard` + `postgres` + `kafka`, port 8100)
 
-24 h soak, storage cap, camera failure, hub outage, VLM outage, settings change + hub down at start, reboot (18 s), node_down/up, end to end to Kafka. **Day 12:** network cut 2 min (simulated on one box: nothing lost 17/17, node down/up, all 16 cams back), disk nearly full (1.5 GB free 5.5 min: disk_low sent, nothing lost 401+1), camera health incidents open and close, healthy restart gives 0 false camera_offline.
-
-## Decisions on Day 12 (user)
-
-- ~100 cameras; fire and smoke on all; worker at height only where zones exist
-- VLM on its own Jetsons, shared; a backup VLM Jetson takes over if one fails
-- Alert time targets are set by us per incident type (market research + severity), not by the manager. Table with `[__ sec]` in the design guide
-- PPE = helmet + vest by model. Worker at height = harness + helmet + vest by VLM
-- Worker at height: Low on entry (after 5 s dwell), High on any missing item; video clips later; tracker "let's see"
+- Events table: one row per event, grouped by `incident_id`; an incident is closed when it has an event in `ENDS` (`app/background.py`)
+- Publisher: warning/critical and ENDS to `safety.alerts` (acks=all, marked sent only when Kafka confirms). An alert whose photo is on its way waits for it, up to `PHOTO_WAIT_S` (3 s); later events of the incident wait behind it. `vision.health`: each Jetson's status once a minute
+- Closes what can no longer end, with `incident_closed`: node restart (uptime went down), `schedule_paused` / `plugin_reset`, operator review (`POST /api/v1/incidents/{id}/close`, dashboard Close button). `app/close_backlog.py` closes an old backlog quietly (nothing sent)
+- Node monitor: `node_down` (critical) after `NODE_DOWN_AFTER_S` (90 on the pilot, 120 production) / `node_up`. Failover: a spare node covers a down node's cameras, most serious first; the hub alerts what is not covered (tested live 15 Nov)
+- Clean-up: photos by age and cap, never unsent ones; hub's own `disk_low`
+- Kafka contract for the Java team: https://claude.ai/artifact/LKrkVbiUJXrqgiu3a2WpgH
 
 ## Measured capacity (one Jetson, 16 cameras, MODE_50W, 20–23 Nov)
 
@@ -60,47 +62,51 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 | PPE model on all 16, every frame | 4.7–5.0 (cam00 ~5) | 80–99% | 2.2 / 3.0 s | 0 |
 | PPE model on all 16, every 2nd frame (`interval: 1`) | slid 5.1 → 3.7 in 9 min | 96–99% | 2.45 / 3.45 s | 0 |
 
-- All cameras share one pipeline: when the GPU is full they all slow together (all showed the same 4.2), not one camera. `interval: 1` saved nothing (worse, not explained; maybe heat). Levers left: MAXN, fewer PPE cameras
-- `camera_slow` (warning) is raised when a camera's 2 min median is under 90% of its target; `cameras_slow` in the health report shows it live
-- GPU %: busy time, not saturation; fps against target is the real measure. Nothing is counted as "dropped" when frames are simply not taken in
-- VLM: only the stand-in (`--delay 1.7`, always "compliant"); real VLM capacity not measured. Height unverified per day: mostly `too_small` (~1,400), `no_answer` ~530 (near-edge 3 s limit)
-- Node memory flat at ~4.2 GB under stress
+- All cameras share one pipeline: when the GPU is full they all slow together, not one camera. `interval: 1` saved nothing (worse, not explained; maybe heat). Levers left: MAXN, fewer PPE cameras
+- GPU % is busy time, not saturation; fps against target is the real measure
+- Photos reach the hub ~15 ms after their alert (p99 50 ms, max 0.8 s)
+- VLM: only the stand-in; real VLM capacity not measured (rerun `tools/vlm_bench.py` part C with 8/16/32 concurrent when .119 is back). Height unverified per day: mostly too small (~1,400), no answer ~530 (near-edge 3 s limit)
+- Node memory ~4.2 GB under stress, flat
+- The looping test clip makes far more alerts than a real camp (~3,900/h): size hub storage on real numbers
+- Estimate for 100 cameras: ~7 edge Jetsons, 2–4 VLM Jetsons (fire ≈ 25 checks/s; one VLM Jetson measured 6.2/s at 4 concurrent), hub on its own Jetson, a spare. Network ~25–30 Mbit/s
 
-## Sizing for 100 cameras (estimate)
+## Production-readiness review (from 16 Nov)
 
-~7 edge Jetsons, 2–4 VLM Jetsons (fire ≈ 25 checks/s; one VLM Jetson measured 6.2/s with only 4 concurrent, fire only, 512 px), hub, spare. First thing when the VLM Jetson is back: rerun `tools/vlm_bench.py` part C with 8/16/32 concurrent. Network ~25–30 Mbit/s.
+Per module: read fully → list failures → agree fixes → change with tests (new tests fail on the old code) → deploy and check live → commit. Checklist: robust, bounded, scalable, visible, clean and simple, tested.
+- Done: modules 1–17 on the node (settings, pipeline, probe, main loop, worker, plugins, VLM, delivery, health, watchdog), then hub and system: orphan incidents closed, tracker ID switches, `.pyc` out of git, slow cameras, test runner, Kafka photo wait
+- Left in round 5: MAXN decision (stress test at MAXN first); check tomorrow that PPE open incidents stay near 0 and spill alerts fell from ~300/day to ~0
 
 ## Open items
 
-- Memory: native growth (0.5–1.6 GB/day across runs), bounded by the guard; source unknown
-- Realistic run (real VLM, camp footage, NVMe SSD); alert time targets to fill
-- Near-edge 3 s limit: 3 unverified Highs in a test (answer 1.7 s + frame wait) — safety team
-- Vest added to the VLM prompt — verify on the real VLM
-- Small fixes: one "VLM down" alert instead of one per fire camera per 60 s; disk_low needs a "disk OK" close; backup VLM address per node; Kafka duration field `missing_s` vs design's `no_helmet_seconds`
-- Gaps vs target picture: helmet/vest classifier on person crops (biggest), clips (30 s buffer), containers (SSD), config-agent split (optional), camera credentials encrypted, local alarm, red zone and spill models, crack/corrosion
-- Manager message drafted Day 12 (user answered most herself). Still open: hub on its own Jetson; false-positive feedback; man-down/crowd/housekeeping/motion as CampNeuron rules (suggested yes)
-- Waiting on hardware/data: NVMe SSD, VLM Jetson, labelled man-down clips, camp PPE images, camp footage, safety team timings
+- Waiting on others: real VLM (.119), CampNeuron Kafka address and access, Java team's answers on the contract, labelled man-down clips, camp PPE images, camp footage, safety team timings (near-edge 3 s), NVMe SSDs
+- Memory growth on the bare node (source unknown; the container is flat)
+- Jetson clock ~7 min off at boot until time sync
+- Kafka field `missing_s` vs the design's `no_helmet_seconds`
+- Never print camera passwords in logs or health reports (before real cameras)
+- Gaps vs target picture: helmet/vest classifier on person crops, video clips (30 s buffer), red zone and crack/corrosion models, sending models to the Jetsons, TLS and camera credentials (Java team)
 
 ## How we work (keep this)
 
-- One step at a time: short plan table, then one command block, then "done when" checks. User pastes output; wait for `--- all done` before reading results.
-- Patch scripts check for exactly one match and print `patched` / `already done`. Large patches are attached as files (saved to `~/Downloads`, copied to `tools/`); test them on a copy of the code before handing over.
-- Long runs write to a log file, never through `| grep | tail`.
-- Never `rm -rf` a previous run's data: archive it (`tools/soak_start.sh`). `/tmp` clears on reboot.
-- Read the real code before fixing it; don't guess. Compare against the original repos when porting (the user shared `woker-at-height.zip` on Day 12).
-- Everything on the Jetson, not the PC.
-- Documents: feature log per day in the user's style (short, plain, "jetson", "cam", "sec", " - " after the name). Style OK'd Day 12; design guide rewritten in it on Day 12.
+- Plain, short explanations with a one-line lesson for each finding (the user wants to learn while we work)
+- One step at a time: short plan table, then one command block, then "done when" checks. User pastes output
+- Read the real code before fixing it; don't guess. Write the test first and run it against the old code to prove it fails
+- Warn before saving `hub/configs/pilot-01.yaml` (the node restarts)
+- Start watching before starting a test stream. Make fakes as slow as reality (an instant fake VLM hid a bug)
+- Long runs write to a log file. Never `rm -rf` a previous run's data. `/tmp` clears on reboot
+- Commits end with the `Co-Authored-By` line; the user pushes
+- Documents in the user's style (short, plain, "jetson", "cam", "sec")
 
 ## Living documents
 
-- Feature log (Day 12 added): https://claude.ai/artifact/86Jomn6Vv4MAWmZ6MRhYbk
-- Design guide (rewritten Day 12, topology diagram redrawn): https://claude.ai/artifact/RdQb3WdEg6U8rgyYyKD2Jg
+- Feature log: https://claude.ai/artifact/86Jomn6Vv4MAWmZ6MRhYbk
+- Design guide: https://claude.ai/artifact/RdQb3WdEg6U8rgyYyKD2Jg
 - Deck (slide 9 "every edge node gets its own VLM" is out of date): https://claude.ai/artifact/Ky3zpQfxcAWD8iCEjefEPt
+- Kafka contract: https://claude.ai/artifact/LKrkVbiUJXrqgiu3a2WpgH
 
 ## Next steps
 
-1. Fill the alert time targets (design guide table).
-2. Small fixes: VLM down alert, disk_low close, backup VLM address.
-3. When the VLM Jetson is back: concurrency benchmark, vest check, realistic run.
-4. Free eMMC space (`docker image prune`), then decide on the next soak.
-5. Update deck slide 9 (VLM on its own Jetsons).
+1. MAXN stress test, then decide the power mode.
+2. Tomorrow's checks (PPE open incidents, spill alerts per day).
+3. Put `ROADMAP.txt` in the repo and update it (last updated 16 Nov).
+4. When .119 is back: VLM benchmark, vest check, realistic run.
+5. Kubernetes round (K3s), once the review is done.

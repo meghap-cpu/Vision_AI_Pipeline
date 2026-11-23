@@ -14,7 +14,7 @@ check() {  # $1 name, then the command; a file that has no __main__ would run no
   if timeout 300 "$@" > "$LOG/$name.log" 2>&1; then
     printf "  ok    %-28s %3ss\n" "$name" $(( $(date +%s) - t0 ))
   else
-    printf "  FAIL  %-28s %3ss  %s\n" "$name" $(( $(date +%s) - t0 )) "$(tail -1 "$LOG/$name.log" | cut -c1-90)"
+    printf "  FAIL  %-28s %3ss  %s\n" "$name" $(( $(date +%s) - t0 )) "$(grep -v "^\s*$" "$LOG/$name.log" | tail -1 | cut -c1-90)"
     failed+=("$name")
   fi
 }
