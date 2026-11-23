@@ -71,6 +71,8 @@ def test_rollback_and_watch():
     s, src, v, _, info = rc.load_node(boot, cache)      # 4th start
     assert len(s.cameras) == 1 and v == vA and info["events"][0]["class"] == "settings_rolled_back"
     assert info["events"][0]["extra"]["failed_starts"] == 3 and info["ignore"] == {rc._hash(B)}
+    # a new incident each time (the hub closes the old one when the node restarts; a reused id would stay closed)
+    assert info["events"][0]["incident"].startswith(f"settings_rolled_back:{rc._hash(B)[:12]}:"), info["events"][0]
     print(f"ok  new settings that failed to start 3 times are rolled back: '{src[:60]}...'")
 
     changed = threading.Event(); reports = []

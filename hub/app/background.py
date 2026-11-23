@@ -39,7 +39,9 @@ HUB_ID = os.environ.get("HUB_ID", "hub")
 DISK_WARN_GB = float(os.environ.get("HUB_DISK_WARN_GB", "2"))  # hub's own disk alert; 0 = off
 ENDS = ["motion_end", "crowd_end", "object_removed", "man_down_end", "fire_smoke_end", "at_height_end", "node_up", "camera_online", "vlm_up", "disk_ok", "storage_ok", "spill_end",
         "no_hardhat_end", "no_vest_end", "incident_closed", "camera_slow_end"]
-HUB_OWNED = ["node", "hub"]  # camera_id of incidents the hub raises itself (node_down, failover, its disk)
+# Incidents the hub raises itself, with their own ends: its disk (camera "hub") and node_down / failover (camera
+# "node", like the node's own vlm_down, disk_low, settings_* and engine_missing, which DO close on a restart)
+HUB_CAMERA, HUB_CLASSES = "hub", ["node_down", "failover"]
 LEVEL = "max(CASE severity WHEN 'critical' THEN 2 WHEN 'warning' THEN 1 ELSE 0 END)"
 
 
@@ -48,7 +50,8 @@ def close_open(c, why, before, node_id=None, camera_id=None, use_case=None, publ
     no end yet) whose last event is before `before`, for one node / camera / use case if given, with one
     incident_closed each (why, plus extra). publish=False: closed in the hub only, nothing sent to Kafka.
     The hub's own incidents (node_down, its disk) are left alone: they have their own ends. Returns how many."""
-    where, args = ["camera_id <> ALL(%(hub)s)"], {"hub": HUB_OWNED, "ends": ENDS, "before": before}
+    where = ["camera_id <> %(hub)s"]
+    args = {"hub": HUB_CAMERA, "hub_classes": HUB_CLASSES, "ends": ENDS, "before": before}
     for col, val in (("node_id", node_id), ("camera_id", camera_id), ("use_case", use_case)):
         if val is not None:
             where.append(f"{col} = %({col})s")
@@ -57,7 +60,8 @@ def close_open(c, why, before, node_id=None, camera_id=None, use_case=None, publ
         SELECT incident_id, min(site_id) AS site_id, min(node_id) AS node_id, min(camera_id) AS camera_id,
                min(use_case) AS use_case, min(rule) AS rule, min(instance) AS instance
         FROM events WHERE {' AND '.join(where)} GROUP BY incident_id
-        HAVING NOT bool_or(class = ANY(%(ends)s)) AND {LEVEL} >= 1 AND max(ts) < %(before)s""", args).fetchall()
+        HAVING NOT bool_or(class = ANY(%(ends)s)) AND NOT bool_or(class = ANY(%(hub_classes)s))
+           AND {LEVEL} >= 1 AND max(ts) < %(before)s""", args).fetchall()
     for r in rows:
         _closed_event(c, r, publish, why=why, **extra)
     return len(rows)

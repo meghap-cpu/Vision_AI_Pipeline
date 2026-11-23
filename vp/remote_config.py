@@ -36,7 +36,7 @@ MAX_STARTS = 3  # new settings that fail to reach GOOD_AFTER_S this many times a
 def settings_event(cls, version, **extra):
     """A warning for the outbox about settings (reaches the hub and Kafka as "Edge node health")."""
     return {"camera_id": "node", "use_case": "settings", "class": cls, "severity": "warning", "ts": time.time(),
-            "incident": f"settings:{version[:12]}", "extra": {"version": version[:12], **extra}}
+            "incident": f"{cls}:{version[:12]}:{int(time.time())}", "extra": {"version": version[:12], **extra}}
 
 
 def _write(path, text):

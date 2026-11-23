@@ -59,18 +59,25 @@ def test_node_restart(c):
     add(c, "C opened after restart", "motion_start", "warning", restart + timedelta(seconds=5), camera="cam2")
     add(c, "D other node", "motion_start", "warning", T0, node="n2")
     add(c, "E hub's own", "node_down", "critical", T0, camera="node", use_case="health")
+    add(c, "E hub's own", "failover", "warning", T0, camera="node", use_case="health")
+    add(c, "E2 hub's disk", "disk_low", "warning", T0, node="hub", camera="hub", use_case="health")
+    add(c, "H vlm down", "vlm_down", "warning", T0, camera="node", use_case="health")      # the node's own warnings,
+    add(c, "I settings refused", "settings_rejected", "warning", T0, camera="node", use_case="settings")  # on camera
+    add(c, "J engine missing", "engine_missing", "warning", T0, camera="node", use_case="pipeline")      # "node" too
     add(c, "F info only", "pose_stats", "info", T0)
     add(c, "G camera offline", "camera_offline", "warning", T0, use_case="health")
     n = background.close_open(c, "node_restart", restart, node_id="n1", node_started=restart.isoformat())
-    assert n == 2, n
-    for inc in ("A open before", "G camera offline"):
+    assert n == 5, n
+    for inc in ("A open before", "G camera offline", "H vlm down", "I settings refused", "J engine missing"):
         (r,) = closes(c, inc)
         assert r["extra"]["why"] == "node_restart" and r["published"] is False and r["rule"] == "Rule X", r
-    for inc in ("B ended", "C opened after restart", "D other node", "E hub's own", "F info only"):
+    for inc in ("B ended", "C opened after restart", "D other node", "E hub's own", "E2 hub's disk",
+                "F info only"):
         assert closes(c, inc) == [], inc
     assert background.close_open(c, "node_restart", restart, node_id="n1") == 0, "closing twice does nothing"
     print("ok  node restart: what was open before it is closed (sent to Kafka); ended, newer, other nodes', "
-          "the hub's own and info-only are left alone; repeat-safe")
+          "the hub's own and info-only are left alone; repeat-safe; the node's own warnings (vlm_down, settings, "
+          "engine) close too")
 
 
 def test_camera_reset(c):

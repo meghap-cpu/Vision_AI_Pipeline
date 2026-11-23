@@ -137,7 +137,7 @@ def main(path="config/node.yaml"):
     for name, engine in missing_engines(settings):  # DeepStream would quietly rebuild it (~25 min, every start)
         print(f"engine missing for {name}: {engine} - build it on this jetson (tools/install_node.sh, step 6)", flush=True)
         outbox.add({"camera_id": "node", "use_case": "pipeline", "class": "engine_missing", "severity": "warning",
-                    "ts": time.time(), "incident": f"engine:{name}", "extra": {"model": name, "engine": engine}})
+                    "ts": time.time(), "incident": f"engine:{name}:{int(time.time())}", "extra": {"model": name, "engine": engine}})
     overruns = Counter()  # queue name -> batches dropped because the next stage was too slow
     pipe, probe_pad, model_elements = build(settings, on_overrun=lambda q: overruns.update([q]))
     pose_models = [m for m in settings.models if m.get("crop") == "pose"]
