@@ -61,8 +61,9 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 | Normal (PPE model on cam07, cam08) | all at target | 46–63% | 1.4–1.5 / 2.1–2.2 s | 0 |
 | PPE model on all 16, every frame | 4.7–5.0 (cam00 ~5) | 80–99% | 2.2 / 3.0 s | 0 |
 | PPE model on all 16, every 2nd frame (`interval: 1`) | slid 5.1 → 3.7 in 9 min | 96–99% | 2.45 / 3.45 s | 0 |
+| **MAXN** (23 Nov): PPE model on all 16, every frame | **all at target** (4.9–5.1), 0 slow | 71–90% | 1.53 / 2.16 s | 0 |
 
-- All cameras share one pipeline: when the GPU is full they all slow together, not one camera. `interval: 1` saved nothing (worse, not explained; maybe heat). Levers left: MAXN, fewer PPE cameras
+- All cameras share one pipeline: when the GPU is full they all slow together, not one camera. `interval: 1` saved nothing (worse, not explained; maybe heat). MAXN fixes the full PPE load: all at target, alert delay as at normal load, hottest 71 C flat over 10 min (indoors, 23 Nov; a hot site has less margin)
 - GPU % is busy time, not saturation; fps against target is the real measure
 - Photos reach the hub ~15 ms after their alert (p99 50 ms, max 0.8 s)
 - VLM: only the stand-in; real VLM capacity not measured (rerun `tools/vlm_bench.py` part C with 8/16/32 concurrent when .119 is back). Height unverified per day: mostly too small (~1,400), no answer ~530 (near-edge 3 s limit)
