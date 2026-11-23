@@ -13,6 +13,24 @@ Topic `safety.alerts`. Message fields are unchanged; there are three new `event`
 
 Both `camera_slow` and `camera_slow_end` carry the same `incident_id`, as with `camera_offline` / `camera_online`.
 
+### Changed: these incidents now close
+
+| Rule | Was ("Closed by" in the contract) | Now |
+|---|---|---|
+| PPE (helmet, vest) | Nothing, one alert then a cooldown | `no_hardhat_end` / `no_vest_end` (info) when the person wears it again, leaves the zone, or is gone for 10 sec. This answers the contract's open question on PPE ends |
+| Man-down | `man_down_end` when the person gets up | Also sent if the person is not seen for 60 sec |
+| Any incident | Some never closed | `incident_closed` (below) |
+
+### Sent today but missing from the contract
+
+All three are warnings, so they reach Kafka. **None of them has an end event yet**: treat them as notices, not open incidents.
+
+| `event` | `rule` | Means |
+|---|---|---|
+| `settings_rejected` | Edge node health | The jetson refused new settings from the hub; it keeps running on the old ones |
+| `settings_rolled_back` | Edge node health | New settings failed to start 3 times; the jetson went back to the last good ones |
+| `engine_missing` | Edge node health | A model file is missing on the jetson; that model does not run |
+
 ### When `incident_closed` is sent
 
 It carries the `incident_id`, `rule`, `instance` and `camera` of the incident it closes.
@@ -54,6 +72,12 @@ Later events of the same incident wait behind it, so an end never arrives before
 the alert is sent without one after 3 sec.
 
 **Your side:** a `snapshot` of `null` now means there is no photo (normal for health events and ends), not "not yet".
+
+## Correction: `vision.health` time
+
+The contract says `time` is in site time. Today it is the jetson's own clock (`+05:30` on the pilot, not the site's
+`+04:00`). It is the right moment, but with a different offset. We will convert it to site time like the alerts. Until then,
+parse the offset; never assume it.
 
 ## Open questions for you
 
