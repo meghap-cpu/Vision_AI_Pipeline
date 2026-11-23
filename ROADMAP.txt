@@ -100,7 +100,7 @@ MILESTONES
               [x] one command for all tests: tools/run_tests.sh [--hub] (24 files, ~40 sec) (23 Nov)
               [x] Kafka photo race                                                           (23 Nov)
               [x] HANDOFF.md brought up to date, ROADMAP.txt into the repo                  (23 Nov)
-              [~] power mode: MAXN stress test (jetson was on MODE_50W, GPU 816 of 1300 MHz) (23 Nov)
+              [x] power mode: MAXN stress test: PPE on all 16 at target, p95 2.16 s, 71 C; kept MAXN (23 Nov)
               [ ] check: PPE open incidents stay near 0; spill alerts ~300/day -> ~0         (24 Nov)
   [ ] M10 Containerisation and Kubernetes (after the review)
           [x] container per node tested (docker compose) - works, flatter memory than bare   (Day 13-16)
@@ -167,7 +167,7 @@ QUESTIONS FOR MANAGER
       the classifier on crops, needs a trained classifier
   [ ] false positive feedback from CampNeuron back to AI team
   [ ] hub on its own jetson
-  [ ] power mode for edge jetsons (MAXN vs 50W) - after the MAXN test
+  [ ] power mode for edge jetsons: MAXN (tested on pilot); check site power supply and heat in the enclosure
 
 
 AFTER THE PILOT

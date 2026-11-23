@@ -21,9 +21,9 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - Project `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`; `data/`, `models/`, logs, `hub/.env` ignored). Models and engines in `models/` (container builds its own in `models/trt-10.3.0.26`)
 - **Node runs as a container**: `docker/compose.node.yaml` (systemd `vision-node` is disabled; `tools/run_node.sh` for dev). Memory flat in the container (+34 MB/day over 66 h; the bare node grew 0.5–1.6 GB/day)
 - Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `tools/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`
-- Power mode **MODE_50W** (`nvpmodel -q` = 3): GPU capped at 816 MHz; MAXN allows 1300 MHz. All capacity numbers below are at 50W
+- Power mode **MAXN** since 23 Nov (`nvpmodel -q` = 0; GPU up to 1300 MHz, was MODE_50W at 816 MHz). The mode survives a reboot. Capacity rows are at 50W unless marked MAXN. Back to 50W: `sudo nvpmodel -m 3`. Watch `hottest` on a hot site
 - Disk: eMMC 57 GB, **~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), node outbox 2 days, hub photos 3 GB (`EVIDENCE_MAX_GB=3`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 1 day (`retention.ms` on the topic; deletes whole pieces of up to 1 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. Up to the user: `~/miniforge3` 5.4 GB, `~/vision-pipeline.zip`. NVMe SSD still not fitted
-- Times: Jetson clock is IST (+05:30); hub/Kafka times are Dubai (+04:00, `SITE_TZ`)
+- Times: Jetson host clock is IST (+05:30), the node container's is UTC (+00:00); hub/Kafka times, `vision.health` included, are Dubai (+04:00, `SITE_TZ`)
 
 ## Deploy and test
 

@@ -75,9 +75,10 @@ the alert is sent without one after 3 sec.
 
 ## Correction: `vision.health` time
 
-The contract says `time` is in site time. Today it is the jetson's own clock (`+05:30` on the pilot, not the site's
-`+04:00`). It is the right moment, but with a different offset. We will convert it to site time like the alerts. Until then,
-parse the offset; never assume it.
+The contract says `time` is in site time. Until 23 Nov it was the jetson's own clock (`+05:30` on the pilot, not the
+site's `+04:00`): the right moment, with a different offset. **Fixed on 23 Nov:** `time` is now in site time, like the
+alerts (e.g. `2026-11-23T14:00:00+04:00`). Messages from before then carry the jetson's offset (`+05:30`, or `+00:00` since the node runs
+in a container), so keep parsing the offset; never assume it.
 
 ## Open questions for you
 

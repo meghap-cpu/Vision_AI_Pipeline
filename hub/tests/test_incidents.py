@@ -50,6 +50,19 @@ def test_restart_helpers():
     print("ok  restart = uptime went down; start time = report time - uptime")
 
 
+def test_health_time():
+    tz = background.SITE_TZ
+    try:
+        background.SITE_TZ = background.ZoneInfo("Asia/Dubai")
+        m = background.health_message({"node_id": "n1", "report": {"time": "2026-11-23T15:30:00+05:30", "fps": 5}})
+        assert m["time"] == "2026-11-23T14:00:00+04:00" and m["fps"] == 5, m  # the jetson's IST, in site time
+        for odd in (None, "garbage"):
+            assert background.health_message({"node_id": "n1", "report": {"time": odd}})["time"] == odd, odd
+    finally:
+        background.SITE_TZ = tz
+    print("ok  vision.health time is in site time, like the alerts; a missing or odd time is passed on as it is")
+
+
 def test_node_restart(c):
     fresh(c)
     restart = T0 + timedelta(minutes=10)
@@ -140,6 +153,7 @@ def test_publisher_waits_for_photo(c):
 
 if __name__ == "__main__":
     test_restart_helpers()
+    test_health_time()
     with psycopg.connect(URL, row_factory=dict_row, autocommit=True) as conn:
         for t in (test_node_restart, test_camera_reset, test_quiet_cleanup, test_review, test_publisher_sends_closes,
                   test_publisher_waits_for_photo):

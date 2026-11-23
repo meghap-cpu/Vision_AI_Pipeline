@@ -301,7 +301,12 @@ def _retention(pool):
 def health_message(r):
     """vision.health message for one jetson, from its latest stored report (see the Kafka contract)."""
     rep = dict(r.get("report") or {})
-    msg = {"node": r["node_id"], "site": r.get("site_id") or rep.get("site_id"), "time": rep.get("time"),
+    when = rep.get("time")
+    try:  # the jetson's own clock (IST) -> site time, like the alerts
+        when = datetime.fromisoformat(when).astimezone(SITE_TZ).isoformat(timespec="seconds")
+    except (TypeError, ValueError):
+        pass  # missing or odd: passed on as it is
+    msg = {"node": r["node_id"], "site": r.get("site_id") or rep.get("site_id"), "time": when,
            "status": "down" if r.get("down_since") else "up"}
     msg.update({k: v for k, v in rep.items() if k not in ("node_id", "site_id", "time")})
     return msg
