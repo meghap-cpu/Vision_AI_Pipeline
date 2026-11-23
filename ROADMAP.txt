@@ -108,7 +108,7 @@ MILESTONES
               [ ] check (tools/check_daily.sh): PPE open near 0; spill alerts ~0/day         (24 Nov)
   [ ] M10 Containerisation and Kubernetes (after the review)
           [x] container per node tested (docker compose) - works, flatter memory than bare   (Day 13-16)
-          [ ] test plan: what we measure, how, what "best" means
+          [~] test plan: what we measure, how, what "best" means: docs/k8s_test_plan.md (draft) (23 Nov)
           [ ] compare: bare + systemd / one container per node / split containers
           [ ] Kubernetes (K3s): one node on the pilot
           [ ] Kubernetes across the 3 jetsons (needs free jetsons)
