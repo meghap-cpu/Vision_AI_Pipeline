@@ -1,7 +1,7 @@
 # Vision platform: handoff (as of 23 Nov 2026)
 
-Read this first. It carries the work from the previous chats. Milestones and to-dos: `ROADMAP.txt` (last updated
-16 Nov, kept in `~/Downloads`, not yet in the repo).
+Read this first. It carries the work from the previous chats. Milestones and to-dos: `ROADMAP.txt` (in the repo; keep it
+up to date in the same commit as the work).
 
 ## Goal
 
@@ -107,6 +107,6 @@ Per module: read fully → list failures → agree fixes → change with tests (
 
 1. MAXN stress test, then decide the power mode.
 2. Tomorrow's checks (PPE open incidents, spill alerts per day).
-3. Put `ROADMAP.txt` in the repo and update it (last updated 16 Nov).
+3. Kafka contract: add camera_slow, incident_closed and the photo wait for the Java team.
 4. When .119 is back: VLM benchmark, vest check, realistic run.
 5. Kubernetes round (K3s), once the review is done.
