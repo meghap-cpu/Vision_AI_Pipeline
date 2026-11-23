@@ -49,6 +49,7 @@ class Outbox:
                 db.execute("ALTER TABLE events ADD COLUMN photo_sent INTEGER")  # older rows: NULL = handled the old way
             db.execute("CREATE INDEX IF NOT EXISTS events_sent_severity_created ON events (sent, severity, created)")
             db.execute("CREATE INDEX IF NOT EXISTS events_photo_sent ON events (photo_sent, created)")
+            db.execute("CREATE INDEX IF NOT EXISTS events_incident_sent ON events (incident_id, sent, created)")
 
     def _db(self):
         if not hasattr(self._local, "db"):
@@ -75,9 +76,12 @@ class Outbox:
 
     def pending(self, limit=50, snapshot_wait_s=10.0):
         """Unsent events ready to go (snapshot attached, none expected, or waited long enough for one): critical first,
-        then warning, then the rest, oldest first. Three index reads, so the cost stays flat however many wait."""
+        then warning, then the rest, oldest first. Three index reads, so the cost stays flat however many wait.
+        An incident's events leave in order: one waits while an earlier event of its incident is unsent (an end never
+        overtakes a start still waiting for its photo), so they also never share a batch."""
         ready = ("(snapshot IS NOT NULL OR severity NOT IN ('warning', 'critical') OR class LIKE '%_error' "
-                 "OR created < ?)")
+                 "OR created < ?) AND NOT EXISTS (SELECT 1 FROM events e WHERE e.incident_id = events.incident_id "
+                 "AND e.sent = 0 AND e.created < events.created)")
         cutoff, out = time.time() - snapshot_wait_s, []
         for where, args in (("severity = 'critical'", ()), ("severity = 'warning'", ()),
                             ("severity NOT IN ('critical', 'warning')", ())):

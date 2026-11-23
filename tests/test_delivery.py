@@ -45,7 +45,32 @@ def ev(cls, sev, **x):
             "confidence": np.float32(0.87), "track_id": np.int64(7), "extra": x}
 
 
+def test_end_never_overtakes_start():
+    d = tempfile.mkdtemp(); box = Outbox(os.path.join(d, "o.db"), "node-t", "camp")
+    photo = os.path.join(d, "p.jpg"); open(photo, "wb").write(b"\xff\xd8 jpeg")
+    def classes():
+        return [r["class"] for r in box.pending()]
+    def send():
+        rows = box.pending(); box.mark_sent([r["event_id"] for r in rows]); return [r["class"] for r in rows]
+    start = box.add(dict(ev("crowd_start", "warning"), incident="c1"))     # its photo is still being drawn
+    box.add(dict(ev("crowd_end", "info"), incident="c1"))                  # a short incident: the end is ready at once
+    box.add(ev("camera_offline", "warning"))                               # another incident, no photo coming
+    other = box.add(dict(ev("no_vest", "warning"), incident="v1")); box.set_snapshot([other], photo)
+    assert classes() == ["no_vest"], classes()  # crowd_end waits behind its start; offline waits its 10 s like before
+    box.set_snapshot([start], photo)                                       # the photo arrives
+    assert send() == ["crowd_start", "no_vest"] and send() == ["crowd_end"], "start first, its end in the next batch"
+    up = box.add(dict(ev("at_height_entered", "warning"), incident="h1"))
+    high = box.add(dict(ev("at_height_violation", "critical"), incident="h1"))  # escalation: critical, but second
+    box.set_snapshot([high], photo)                                        # its photo is ready first,
+    assert classes() == [], "the critical one still waits for the first alert of its incident"
+    box.set_snapshot([up], photo)
+    assert send() == ["at_height_entered"] and send() == ["at_height_violation"], "escalation keeps its order"
+    print("ok  an incident's events leave in order: an end waits behind a start still waiting for its photo, "
+          "an escalation behind its first alert; other incidents are not held up")
+
+
 def run():
+    test_end_never_overtakes_start()
     d = tempfile.mkdtemp(); box = Outbox(os.path.join(d, "o.db"), "node-t", "camp")
     photo = os.path.join(d, "p.jpg"); open(photo, "wb").write(b"\xff\xd8 jpeg")
 
