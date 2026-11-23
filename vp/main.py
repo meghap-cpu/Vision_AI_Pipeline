@@ -114,7 +114,8 @@ def main(path="config/node.yaml"):
         "worker_restarts": lambda: dict(supervisor.restarts),
         "snapshots_expired": lambda: snap_requests.expired, "pose_crops_held": lambda: len(crop_store),
         "oldest_unsent_s": outbox.oldest_unsent_s, "photos_waiting": outbox.photos_waiting,
-        "photos_refused": lambda: uploader.photos_refused if uploader else 0, "snapshot_drops": lambda: snaps.dropped,
+        "photos_refused": lambda: uploader.photos_refused if uploader else 0,
+        "events_refused": lambda: uploader.events_refused if uploader else 0, "snapshot_drops": lambda: snaps.dropped,
         "cameras_offline": lambda: [cams[i].id for i, s in enumerate(watchdog.offline_since) if s is not None],
         "cameras_slow": lambda: slow.now_below,  # under 90% of their analysis_fps now: [fps, target]
         "workers_alive": lambda: status.get("workers"), "unsent_alerts": outbox.unsent, "outbox_mb": outbox.size_mb,

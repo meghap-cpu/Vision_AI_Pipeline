@@ -1,4 +1,5 @@
 """Local store-and-forward queue for events. Survives restarts; the uploader sends it to the hub.
+sent: 0 waiting, 1 at the hub, 2 the hub rejected it 3 times (given up, counted; cleaned up like a sent one).
 Each event's photo is tracked on its own (photo_sent: NULL none, 0 waiting, 1 uploaded, 2 refused or missing), so an
 event is sent as soon as it is ready and a photo the hub refuses can never hold other alerts back."""
 import json
@@ -47,6 +48,8 @@ class Outbox:
                 db.execute("ALTER TABLE events ADD COLUMN incident_id TEXT")  # outbox from an older version
             if "photo_sent" not in {r[1] for r in db.execute("PRAGMA table_info(events)")}:
                 db.execute("ALTER TABLE events ADD COLUMN photo_sent INTEGER")  # older rows: NULL = handled the old way
+            if "tries" not in {r[1] for r in db.execute("PRAGMA table_info(events)")}:
+                db.execute("ALTER TABLE events ADD COLUMN tries INTEGER DEFAULT 0")  # times the hub rejected it
             db.execute("CREATE INDEX IF NOT EXISTS events_sent_severity_created ON events (sent, severity, created)")
             db.execute("CREATE INDEX IF NOT EXISTS events_photo_sent ON events (photo_sent, created)")
             db.execute("CREATE INDEX IF NOT EXISTS events_incident_sent ON events (incident_id, sent, created)")
@@ -118,6 +121,17 @@ class Outbox:
         with self._db() as db:
             db.executemany("UPDATE events SET sent = 1 WHERE event_id = ?", [(e,) for e in event_ids])
 
+    def rejected(self, event_ids, give_up_after=3):
+        """The hub rejected these: they stay unsent and go again, unless rejected give_up_after times (a bad value,
+        not a hiccup): then given up (sent = 2), and a photo still waiting for them too. Returns the ids given up."""
+        with self._db() as db:
+            db.executemany("UPDATE events SET tries = COALESCE(tries, 0) + 1 WHERE event_id = ?", [(e,) for e in event_ids])
+            out = [e for e in event_ids if (db.execute("SELECT tries FROM events WHERE event_id = ?", (e,)).fetchone()
+                                            or [0])[0] >= give_up_after]
+            db.executemany("UPDATE events SET sent = 2, photo_sent = CASE WHEN photo_sent = 0 THEN 2 ELSE photo_sent END "
+                           "WHERE event_id = ?", [(e,) for e in out])
+        return out
+
     def unsent(self):
         return self._db().execute("SELECT count(*) FROM events WHERE sent = 0").fetchone()[0]
 
@@ -125,7 +139,7 @@ class Outbox:
         """Snapshot files whose events have ALL reached the hub, newest event older than older_than; oldest first."""
         rows = self._db().execute(
             "SELECT snapshot FROM events WHERE snapshot IS NOT NULL GROUP BY snapshot "
-            "HAVING min(sent) = 1 AND min(COALESCE(photo_sent, 1)) >= 1 AND max(created) < ? "  # photo done too
+            "HAVING min(sent) >= 1 AND min(COALESCE(photo_sent, 1)) >= 1 AND max(created) < ? "  # photo done too
             "ORDER BY max(created)", (older_than,)).fetchall()
         return [r[0] for r in rows]
 
@@ -135,5 +149,5 @@ class Outbox:
 
     def prune_sent(self, older_than):
         with self._db() as db:
-            return db.execute("DELETE FROM events WHERE sent = 1 AND COALESCE(photo_sent, 1) <> 0 AND created < ?",
+            return db.execute("DELETE FROM events WHERE sent >= 1 AND COALESCE(photo_sent, 1) <> 0 AND created < ?",
                               (older_than,)).rowcount

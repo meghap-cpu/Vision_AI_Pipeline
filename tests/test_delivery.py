@@ -10,6 +10,7 @@ from vp.uploader import Uploader
 class Hub:
     def __init__(self):
         self.events, self.photos, self.batches, self.refuse = [], [], [], set()
+        self.reject = {}  # event_id -> how many more times the hub rejects it (like a bad value or a database hiccup)
         hub = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -17,7 +18,13 @@ class Hub:
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 if self.path == "/api/v1/events":
                     batch = json.loads(body); hub.batches.append([e["severity"] for e in batch])
-                    hub.events += [e["event_id"] for e in batch]; code = 200
+                    no = [e["event_id"] for e in batch if hub.reject.get(e["event_id"], 0) > 0]
+                    for eid in no: hub.reject[eid] -= 1
+                    hub.events += [e["event_id"] for e in batch if e["event_id"] not in no]; code = 200
+                    reply = {"accepted": len(batch) - len(no), "new": len(batch) - len(no),
+                             "rejected": [{"event_id": eid, "error": "bad value"} for eid in no]}
+                    self.send_response(code); self.end_headers(); self.wfile.write(json.dumps(reply).encode())
+                    return
                 else:
                     eid = self.path.rsplit("/", 1)[1]
                     code = 422 if eid in hub.refuse else 200
@@ -69,8 +76,28 @@ def test_end_never_overtakes_start():
           "an escalation behind its first alert; other incidents are not held up")
 
 
+def test_rejected_events():
+    d = tempfile.mkdtemp(); box = Outbox(os.path.join(d, "o.db"), "node-t", "camp")
+    photo = os.path.join(d, "p.jpg"); open(photo, "wb").write(b"\xff\xd8 jpeg")
+    hub = Hub()
+    once, bad = box.add(ev("no_vest", "warning")), box.add(ev("man_down", "critical"))
+    box.set_snapshot([bad], photo)
+    hub.reject = {once: 1, bad: 99}       # once: a hiccup, fine on the retry; bad: the hub will never take it
+    ok, end = box.add(ev("motion_start", "info")), box.add(dict(ev("crowd_end", "info"), incident="k"))
+    up = Uploader(box, f"http://127.0.0.1:{hub.port}")
+    assert wait_for(lambda: box.unsent() == 0, 15), f"still unsent: {box.unsent()}"
+    assert {once, ok, end} <= set(hub.events), "a rejected event is sent again; the rest of the batch is kept"
+    assert bad not in hub.events and up.events_refused == 1, (up.events_refused, hub.events)
+    assert box.photos_waiting() == 0, "the given-up event's photo is not left waiting forever"
+    assert box.delivered_snapshots(float("inf")) == [photo] and box.prune_sent(float("inf")) == 4, \
+        "a given-up event (and its photo) is cleaned up like a sent one"
+    hub.stop()
+    print("ok  an event the hub rejects is sent again, given up after 3 tries and counted; nothing else is lost")
+
+
 def run():
     test_end_never_overtakes_start()
+    test_rejected_events()
     d = tempfile.mkdtemp(); box = Outbox(os.path.join(d, "o.db"), "node-t", "camp")
     photo = os.path.join(d, "p.jpg"); open(photo, "wb").write(b"\xff\xd8 jpeg")
 

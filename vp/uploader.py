@@ -1,4 +1,5 @@
-"""Sends the outbox to the hub in two steps: events (marked sent once the hub accepts the batch), then photos on
+"""Sends the outbox to the hub in two steps: events (each marked sent once the hub accepts it; one it rejects goes
+again, and is given up and counted after 3 rejections), then photos on
 their own. A photo the hub refuses (4xx) or whose file is gone is given up and counted, so it can never hold other
 alerts back; a photo that arrives after its event is still sent. Network or hub errors retry with growing waits
 (up to 10 s). The hub ignores an event_id it already has, so a retry never creates a duplicate."""
@@ -15,12 +16,13 @@ class Uploader:
     def __init__(self, outbox, url, batch=50, timeout_s=10.0):
         self.outbox, self.url, self.batch, self.timeout = outbox, url.rstrip("/"), batch, timeout_s
         self.hub_ok, self.sent_total, self.photos_sent, self.photos_refused = None, 0, 0, 0
+        self.events_refused = 0
         threading.Thread(target=self._run, daemon=True).start()
 
     def _post(self, path, data, content_type):
         req = urllib.request.Request(self.url + path, data=data, headers={"Content-Type": content_type})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return r.status
+            return r.read()
 
     @staticmethod
     def _event(r):
@@ -44,9 +46,19 @@ class Uploader:
     def _send_events(self):
         rows = self.outbox.pending(self.batch)
         if rows:
-            self._post("/api/v1/events", json.dumps([self._event(r) for r in rows]).encode(), "application/json")
-            self.outbox.mark_sent([r["event_id"] for r in rows])
-            self.sent_total += len(rows)
+            reply = self._post("/api/v1/events", json.dumps([self._event(r) for r in rows]).encode(),
+                               "application/json")
+            try:
+                rejected = {x["event_id"]: x.get("error") for x in json.loads(reply or b"{}").get("rejected", [])}
+            except (ValueError, AttributeError, TypeError, KeyError):
+                rejected = {}  # an older hub without the list: it took them all
+            self.outbox.mark_sent([r["event_id"] for r in rows if r["event_id"] not in rejected])
+            self.sent_total += len(rows) - len(rejected)
+            for event_id in self.outbox.rejected(list(rejected)):
+                self.events_refused += 1
+                if self.events_refused == 1 or self.events_refused % 100 == 0:
+                    print(f"uploader: event {event_id} given up, the hub rejected it 3 times: "
+                          f"{str(rejected[event_id])[:120]} ({self.events_refused} so far)", flush=True)
         return len(rows)
 
     def _send_photos(self, limit=20):
