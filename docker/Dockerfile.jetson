@@ -4,7 +4,7 @@
 # so one image serves every jetson. The output parsers are compiled on the host first (tools/install_node.sh, step 4):
 # NVIDIA's image has no CUDA headers and its package source is not reachable from outside NVIDIA.
 # Base pinned by digest: the same build next month gives the same image (find it: docker inspect -f '{{index .RepoDigests 0}}')
-FROM nvcr.io/nvidia/deepstream:7.1-samples-multiarch@sha256:cb3e82fd935506c0fd9e4f12dccdcdd393d09386669796d7045f81204c7227c1
+FROM nvcr.io/nvidia/deepstream:7.1-samples-multiarch@sha256:cb3e82fd935506c0fd9e4f12dccdcdd393d09386669796d7045f81204c7227c1 AS base
 # NVIDIA's image deletes FFmpeg's library files but keeps their package records, so they are reinstalled
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-gi python3-gst-1.0 python3-numpy python3-yaml python3-pip libpython3.10 gstreamer1.0-libav \
@@ -21,8 +21,19 @@ RUN pip3 install --no-cache-dir --no-deps \
 WORKDIR /app
 COPY parsers/*.so parsers/
 COPY config config
-COPY tests tests
 COPY vp vp
+
+# Test stage: the node tests run on exactly the code and libraries of the image, but tests/ never ship in it.
+# Built only when asked (tools/release.sh, install_node.sh): docker build --target test -f docker/Dockerfile.jetson .
+# A failing test fails the build. test_hub_compose checks the hub's files, which aren't here: it runs on the host.
+FROM base AS test
+COPY tests tests
+RUN set -e; for t in tests/test_*.py; do m=$(basename "$t" .py); [ "$m" = test_hub_compose ] && continue; \
+        python3 -m "tests.$m" > "/tmp/$m.log" 2>&1 || { cat "/tmp/$m.log"; echo "FAILED: $m"; exit 1; }; \
+        echo "ok  $m"; done
+
+# The image that runs on the jetsons (the default target: last in the file)
+FROM base AS node
 # Settings come from the hub; bootstrap.yaml (mounted, never in the image: see .dockerignore) says who this jetson is
 # and where the hub is. Without the mount the node stops and says so.
 # Unhealthy when the main loop's heartbeat is over 60 s old (vp/heartbeat.py); start-up (engines loading) gets 5 min.

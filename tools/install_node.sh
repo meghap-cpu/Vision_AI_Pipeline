@@ -188,11 +188,14 @@ else
   [ -n "$(docker ps -q -f name=vision-node 2>/dev/null)" ] && bad "a vision-node container is running: stop it first ($COMPOSE down)"
 fi
 
-step "10. Tests$([ $CONTAINER = 1 ] && echo " (inside the image)")"
-if [ $CHECK = 1 ]; then todo "run tests/"; else
+step "10. Tests$([ $CONTAINER = 1 ] && echo " (the image's test stage: same code and libraries as the image)")"
+if [ $CHECK = 1 ]; then todo "run tests/"
+elif [ $CONTAINER = 1 ]; then
+  docker build --target test -f docker/Dockerfile.jetson . > /tmp/t_image.log 2>&1 \
+    && ok "all node tests pass in the image" || bad "tests in the image (see /tmp/t_image.log)"
+else
   for t in tests/test_*.py; do m=$(basename "$t" .py)
-    if [ $CONTAINER = 1 ]; then docker run --rm --entrypoint python3 "$IMAGE" -m "tests.$m" > "/tmp/t_$m.log" 2>&1
-    else $PY -m "tests.$m" > "/tmp/t_$m.log" 2>&1; fi && echo "  PASS $m" || bad "$m (see /tmp/t_$m.log)"
+    $PY -m "tests.$m" > "/tmp/t_$m.log" 2>&1 && echo "  PASS $m" || bad "$m (see /tmp/t_$m.log)"
   done
 fi
 

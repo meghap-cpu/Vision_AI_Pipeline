@@ -124,6 +124,18 @@ MILESTONES
               (/var/lib/vision, engines built with the image's TensorRT, jetson-clocks.service)  (26 Nov)
           [x] exit codes written down: docs/exit_codes.md (0 / 1 / 3 / 137 / 139, what Docker,
               systemd, run_node.sh and K3s do with each; exit 3 = crash to K3s)                 (26 Nov)
+          [x] repo tidy-up: tools/ + tools/bench/ + tools/lab/, logs and videos out of git, README (26 Nov)
+          Stage 2 (Kubernetes-ready, handbook):
+          [x] test stage: node tests run in the image's own libraries at build, tests/ not shipped (26 Nov)
+          [x] tools/release.sh: refuses uncommitted code, a reused version, failing tests; tags
+              node-v<VERSION>; --deploy                                                          (26 Nov)
+          [x] six questions answered (README): Recreate, 1 replica, pinned, hostPath Directory,
+              bootstrap ConfigMap, no Service for the node, heartbeat liveness + startup probe  (26 Nov)
+          [ ] settings change without exiting (exit 3 = CrashLoopBackOff under K3s)
+          [ ] registry: where (hub machine?), so every jetson pulls the same build
+          [ ] Postgres nightly backup, kept off the machine, restore tested once (where to?)
+          [ ] replace-the-container and reboot tests again on /var/lib/vision (stage 1 leftovers)
+          [ ] SSD before K3s (disk 81%; K3s deletes images above ~85%)
           [~] test plan: what we measure, how, what "best" means: docs/k8s_test_plan.md (draft) (23 Nov)
           [ ] compare: bare + systemd / one container per node / split containers
           [ ] Kubernetes (K3s): one node on the pilot
