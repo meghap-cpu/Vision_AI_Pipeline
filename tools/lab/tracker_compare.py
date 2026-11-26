@@ -1,5 +1,5 @@
 """Compares an nvtracker config on the test clip: speed with N streams (default 16), plus ID stability and
-tracker-vs-detector box agreement on stream 0. Usage: python3 tools/tracker_compare.py CONFIG.yml [STREAMS]"""
+tracker-vs-detector box agreement on stream 0. Usage: python3 tools/lab/tracker_compare.py CONFIG.yml [STREAMS]"""
 import os, statistics, sys, time
 from collections import defaultdict
 import gi
@@ -8,7 +8,7 @@ from gi.repository import GLib, Gst
 import pyds
 
 DS = "/opt/nvidia/deepstream/deepstream-7.1"
-CLIP = os.path.expanduser("~/vision-pipeline/tools/test_clip.mp4")
+CLIP = os.path.expanduser("~/Videos/vision-pipeline/test_clip.mp4")
 cfg, n = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 16
 UNTRACKED, VEHICLES = 0xFFFFFFFFFFFFFFFF, (2, 3, 5, 7)
 Gst.init(None)

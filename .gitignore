@@ -4,3 +4,4 @@ models/
 parsers/*.so
 __pycache__/
 hub/.env
+*.mp4

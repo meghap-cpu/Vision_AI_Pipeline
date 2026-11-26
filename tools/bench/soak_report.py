@@ -1,4 +1,4 @@
-"""Report for a soak run: health reports, node log, outbox and hub. Usage: python3 tools/soak_report.py"""
+"""Report for a soak run: health reports, node log, outbox and hub. Usage: python3 tools/bench/soak_report.py"""
 import json, os, sqlite3, statistics
 from datetime import datetime
 

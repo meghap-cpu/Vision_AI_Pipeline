@@ -17,13 +17,13 @@ C is only worth building if A, B or K show a problem that splitting would fix (e
 
 ## What "best" means
 
-Same load for every setup: 16 test cams, normal settings, then the PPE stress (`tools/stress_ppe.sh 10 0`), MAXN.
+Same load for every setup: 16 test cams, normal settings, then the PPE stress (`tools/bench/stress_ppe.sh 10 0`), MAXN.
 
 | Measure | How | Good enough |
 |---|---|---|
 | Cams at target fps | health report, `stress_ppe.sh` | all 16, 0 slow |
 | Alert delay p50 / p95 | `stress_ppe.sh` summary | ≤ 1.6 / 2.3 sec (today, B at MAXN: 1.53 / 2.16) |
-| Memory over days | `tools/ctr_memlog.sh` (B, K), `rss_watch.sh` (A) | flat (B: +34 MB/day over 66 hrs; A grew 0.5-1.6 GB/day) |
+| Memory over days | `tools/bench/ctr_memlog.sh` (B, K), `rss_watch.sh` (A) | flat (B: +34 MB/day over 66 hrs; A grew 0.5-1.6 GB/day) |
 | Nothing lost | `net_drill.sh 120`, `disk_drill.sh`, hub down 10 min | 0 lost, backlog sent critical first |
 | Recovery: crash | kill the main process | back at target fps in ≤ 60 sec |
 | Recovery: reboot | `sudo reboot` | back at target, unattended, ≤ 3 min |

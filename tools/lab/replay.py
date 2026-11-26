@@ -1,8 +1,8 @@
-"""Replays a recording from tools/record_poses.py through one plugin with chosen settings; prints its alerts.
-Usage: python3 tools/replay.py REC.jsonl PLUGIN ['{"setting": value}']"""
+"""Replays a recording from tools/lab/record_poses.py through one plugin with chosen settings; prints its alerts.
+Usage: python3 tools/lab/replay.py REC.jsonl PLUGIN ['{"setting": value}']"""
 import json, os, sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from vp.plugin import Frame, Obj
 from vp.plugins import REGISTRY
 

@@ -1,6 +1,6 @@
 """Moves RF-DETR's ImageNet normalisation inside the ONNX model, so DeepStream can feed plain RGB 0-1
 (nvinfer can only divide all channels by one number). Checks the result matches the original.
-Usage (conda env): python tools/rfdetr_normalise_inside.py in.onnx out.onnx"""
+Usage (conda env): python tools/lab/rfdetr_normalise_inside.py in.onnx out.onnx"""
 import sys
 import numpy as np, onnx, onnxruntime as ort
 from onnx import helper, numpy_helper

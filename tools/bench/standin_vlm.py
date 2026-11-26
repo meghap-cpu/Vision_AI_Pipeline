@@ -1,6 +1,6 @@
 """A stand-in for the VLM server: OpenAI-compatible /v1/chat/completions, for testing without the real model.
 Answers with the contents of /tmp/standin_vlm.json (default {"fire": false, "smoke": false}).
-Usage: python3 tools/standin_vlm.py [--port 8001] [--delay 0.5] [--fenced]"""
+Usage: python3 tools/bench/standin_vlm.py [--port 8001] [--delay 0.5] [--fenced]"""
 import argparse, json, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 

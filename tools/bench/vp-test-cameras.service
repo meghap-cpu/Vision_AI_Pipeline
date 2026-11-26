@@ -10,7 +10,7 @@ Type=oneshot
 RemainAfterExit=yes
 User=megha
 WorkingDirectory=/home/megha/vision-pipeline
-ExecStart=/home/megha/vision-pipeline/tools/start_test_cameras.sh 16
+ExecStart=/home/megha/vision-pipeline/tools/bench/start_test_cameras.sh 16
 
 [Install]
 WantedBy=multi-user.target

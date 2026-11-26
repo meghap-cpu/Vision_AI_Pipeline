@@ -1,5 +1,5 @@
 """Feasibility test: can Python trigger DeepStream smart record on nvurisrcbin?
-Usage: python3 tools/sr_probe.py A|B   (A: session pointer None; B: a real pointer from ctypes)"""
+Usage: python3 tools/lab/sr_probe.py A|B   (A: session pointer None; B: a real pointer from ctypes)"""
 import ctypes, glob, os, sys, time
 import gi
 gi.require_version("Gst", "1.0")

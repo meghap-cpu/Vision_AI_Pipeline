@@ -1,5 +1,5 @@
 """CampNeuron's alert message (Kafka topic safety.alerts), built from an event stored on the hub.
-Keep in step with vp/alert_format.py on the nodes (same fields)."""
+The only copy: nodes send raw events, the hub formats them."""
 DURATIONS = ("missing_s", "down_s", "at_height_s", "duration_s", "people", "present_s")
 
 

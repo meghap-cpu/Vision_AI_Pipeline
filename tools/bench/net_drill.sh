@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Simulated network cable drill for the pilot, where hub, test cameras and VLM all run on this Jetson (127.0.0.1):
 # drops traffic on the hub (8100), test cameras (8554) and stand-in VLM (8001) for N seconds, then restores it.
-# The block is always removed on exit, even on Ctrl+C. Usage: tools/net_drill.sh [seconds, default 120]
+# The block is always removed on exit, even on Ctrl+C. Usage: tools/bench/net_drill.sh [seconds, default 120]
 SECS=${1:-120}
 cleanup() {
   sudo iptables -D OUTPUT -o lo -j VP_DRILL 2>/dev/null

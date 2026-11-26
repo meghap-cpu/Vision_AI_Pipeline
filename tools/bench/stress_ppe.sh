@@ -1,12 +1,12 @@
 #!/bin/bash
 # Stress test: the PPE model on every camera of pilot-01 (the heaviest load we have), to measure capacity.
-#   tools/stress_ppe.sh [minutes=10] [interval=0]      interval 0 = every frame, 1 = every 2nd frame
+#   tools/bench/stress_ppe.sh [minutes=10] [interval=0]      interval 0 = every frame, 1 = every 2nd frame
 # Phases: 2 min normal settings, then the PPE model on cam00..cam15 for <minutes>; every 30 s one line: power mode,
 # fps (cam00 target 10, others 5), slow cameras, dropped, overruns, memory, GPU busy and hottest temperature.
 # Ends with the alert delay and the camera_slow events. Saving the settings restarts the node (twice: on and off).
 # The settings are always restored (also on Ctrl+C / kill). Run from anywhere; log with:
-#   nohup tools/stress_ppe.sh > /tmp/stress_ppe.log 2>&1 &
-cd "$(dirname "$0")/../hub" || exit 1
+#   nohup tools/bench/stress_ppe.sh > /tmp/stress_ppe.log 2>&1 &
+cd "$(dirname "$0")/../../hub" || exit 1
 MIN=${1:-10}; INTERVAL=${2:-0}
 CFG=configs/pilot-01.yaml
 BAK=../data/pilot-01.before_stress.yaml   # data/ is not in git and survives reboots

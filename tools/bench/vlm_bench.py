@@ -1,15 +1,15 @@
-"""Measures a VLM server the way our plugins use it. Usage: python3 tools/vlm_bench.py URL MODEL [N,N,...]
+"""Measures a VLM server the way our plugins use it. Usage: python3 tools/bench/vlm_bench.py URL MODEL [N,N,...]
 A: fire-and-smoke check (4 frames) x5 in a row; B: worker-at-height PPE check on worker photos;
 C: N fire checks at the same time, for each N given (capacity; default 4), e.g. 8,16,32."""
 import glob, os, statistics, sys, time
 import cv2
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from vp.plugins.fire_smoke import PROMPT as FIRE_PROMPT
 from vp.plugins.worker_at_height import PPE_PROMPT
 from vp.vlm import VLMClient
 
 url, model = sys.argv[1], sys.argv[2]
-cap, frames = cv2.VideoCapture(os.path.expanduser("~/vision-pipeline/tools/test_clip.mp4")), []
+cap, frames = cv2.VideoCapture(os.path.expanduser("~/Videos/vision-pipeline/test_clip.mp4")), []
 for n in range(4):
     cap.set(cv2.CAP_PROP_POS_FRAMES, n * 30)
     ok, f = cap.read()

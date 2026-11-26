@@ -1,7 +1,7 @@
 """Records what the pipeline sees in a video file: each tracked person with box, confidence and pose,
 frame by frame, as JSON lines; with --ppe also the PPE model's boxes. Replay it through any plugin with
-tools/replay.py to tune in seconds.
-Usage: python3 tools/record_poses.py VIDEO OUT.jsonl [--fps 5] [--config config/node.yaml] [--ppe]"""
+tools/lab/replay.py to tune in seconds.
+Usage: python3 tools/lab/record_poses.py VIDEO OUT.jsonl [--fps 5] [--config config/node.yaml] [--ppe]"""
 import argparse, json, os, sys
 
 import gi
@@ -9,7 +9,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst
 import cv2, pyds
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from vp.pose import decode, pose_box, tensors
 from vp.settings import load
 

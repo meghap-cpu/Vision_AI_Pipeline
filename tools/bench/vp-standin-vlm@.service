@@ -8,7 +8,7 @@ After=network-online.target
 User=megha
 WorkingDirectory=/home/megha/vision-pipeline
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 tools/standin_vlm.py --port %i --delay 1.7
+ExecStart=/usr/bin/python3 tools/bench/standin_vlm.py --port %i --delay 1.7
 StandardOutput=append:/tmp/standin_vlm_%i.log
 StandardError=inherit
 Restart=always

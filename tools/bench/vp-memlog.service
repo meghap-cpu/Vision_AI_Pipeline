@@ -5,7 +5,7 @@ After=docker.service
 
 [Service]
 User=megha
-ExecStart=/home/megha/vision-pipeline/tools/ctr_memlog.sh /home/megha/vision-pipeline/data/soak_memory.log
+ExecStart=/home/megha/vision-pipeline/tools/bench/ctr_memlog.sh /home/megha/vision-pipeline/data/soak_memory.log
 Restart=always
 RestartSec=10
 

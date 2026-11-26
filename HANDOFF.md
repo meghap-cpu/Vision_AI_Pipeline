@@ -20,7 +20,7 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - JetPack 6.2.1 · L4T R36.4.7 · CUDA 12.6 · TensorRT 10.3 · DeepStream 7.1 · pyds 1.2.0 · system Python 3.10 (`/usr/bin/python3` with `PYTHONDONTWRITEBYTECODE=1`; not conda)
 - Project `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`; `data/`, `models/`, logs, `hub/.env` ignored). **Node data and engines live outside the repo since 26 Nov**: `/var/lib/vision/data` (outbox, photos, settings copies), `/var/lib/vision/models/trt-10.3.0.26` (ONNX + engines), `/var/lib/vision/bootstrap.yaml` (who this jetson is). Image `local/vision-pipeline:<VERSION>`, version and TensorRT folder in `docker/.env`. Build with `GIT_COMMIT=$(git describe --always --dirty) docker compose -f docker/compose.node.yaml up -d --build`: every health report then carries `version` and `commit`. New jetson: `tools/install_node.sh --check --container`, then the same without `--check` (+ `--node-id --hub --onnx --start`)
 - **Node runs as a container**: `docker/compose.node.yaml` (systemd `vision-node` is disabled; `tools/run_node.sh` for dev). Memory flat in the container (+34 MB/day over 66 h; the bare node grew 0.5–1.6 GB/day)
-- Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `tools/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`
+- Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `~/Videos/vision-pipeline/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`
 - Power mode **MAXN** since 23 Nov (`nvpmodel -q` = 0; GPU up to 1300 MHz, was MODE_50W at 816 MHz). The mode survives a reboot. Capacity rows are at 50W unless marked MAXN. Back to 50W: `sudo nvpmodel -m 3`. Watch `hottest` on a hot site
 - Disk: eMMC 57 GB, **~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), node outbox 2 days, hub photos 3 GB (`EVIDENCE_MAX_GB=3`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 1 day (`retention.ms` on the topic; deletes whole pieces of up to 1 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. 26 Nov: `~/miniforge3`, `~/vision-pipeline.zip` and old trial models removed, **12 GB free**. NVMe SSD still not fitted
 - Times: Jetson host clock is IST (+05:30), the node container's is UTC (+00:00); hub/Kafka times, `vision.health` included, are Dubai (+04:00, `SITE_TZ`)
@@ -33,7 +33,7 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - Node settings: `hub/configs/pilot-01.yaml`. **Saving it deploys it: the node restarts by itself.** Bad settings are refused with reasons; last known good kept; rollback after 3 failed starts
 - All tests: `tools/run_tests.sh` (node, ~40 s, no GPU) or `tools/run_tests.sh --hub` (adds the hub tests on the scratch database `vision_test`, never the live one). Exit 1 on any failure
 - Postgres: `sg docker -c "docker compose exec -T postgres psql -U vision -d vision -c \"…\""` from `hub/` (more reliable than the Kafka console consumer)
-- Replays without the GPU: `tools/record_poses.py [--ppe]` records boxes/poses from a clip, `tools/replay.py` feeds them to a plugin
+- Replays without the GPU: `tools/lab/record_poses.py [--ppe]` records boxes/poses from a clip, `tools/lab/replay.py` feeds them to a plugin
 
 ## Node (`vp/`)
 
@@ -66,7 +66,7 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - All cameras share one pipeline: when the GPU is full they all slow together, not one camera. `interval: 1` saved nothing (worse, not explained; maybe heat). MAXN fixes the full PPE load: all at target, alert delay as at normal load, hottest 71 C flat over 10 min (indoors, 23 Nov; a hot site has less margin)
 - GPU % is busy time, not saturation; fps against target is the real measure
 - Photos reach the hub ~15 ms after their alert (p99 50 ms, max 0.8 s)
-- VLM: only the stand-in; real VLM capacity not measured (rerun `tools/vlm_bench.py` part C with 8/16/32 concurrent when .119 is back). Height unverified per day: mostly too small (~1,400), no answer ~530 (near-edge 3 s limit)
+- VLM: only the stand-in; real VLM capacity not measured (rerun `tools/bench/vlm_bench.py` part C with 8/16/32 concurrent when .119 is back). Height unverified per day: mostly too small (~1,400), no answer ~530 (near-edge 3 s limit)
 - Node memory ~4.2 GB under stress, flat
 - The looping test clip makes far more alerts than a real camp (~3,900/h): size hub storage on real numbers
 - Estimate for 100 cameras: ~7 edge Jetsons, 2–4 VLM Jetsons (fire ≈ 25 checks/s; one VLM Jetson measured 6.2/s at 4 concurrent), hub on its own Jetson, a spare. Network ~25–30 Mbit/s

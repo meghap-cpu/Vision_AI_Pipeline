@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Disk nearly full drill: fills the disk that holds data/ until only LEAVE_GB is free, holds it, then frees it.
-# The filler is always removed on exit, even on Ctrl+C. Usage: tools/disk_drill.sh [leave_gb, default 1.5] [hold_s, default 330]
+# The filler is always removed on exit, even on Ctrl+C. Usage: tools/bench/disk_drill.sh [leave_gb, default 1.5] [hold_s, default 330]
 LEAVE_GB=${1:-1.5}; HOLD=${2:-330}
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname "$0")/../.." || exit 1
 FILL=data/disk_drill.fill
 free_gb() { df -k --output=avail data | tail -1 | awk '{printf "%.1f GB", $1/1048576}'; }
 cleanup() { rm -f "$FILL"; echo "disk: freed at $(date +%T), free now $(free_gb)"; }
