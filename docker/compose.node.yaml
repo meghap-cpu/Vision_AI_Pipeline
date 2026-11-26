@@ -15,7 +15,7 @@ services:
     stop_grace_period: 60s
     shm_size: 1gb
     volumes:
-      - /var/lib/vision/models/trt-${TRT:?set TRT in .env}:/app/models             # add :ro once engines are built
+      - /var/lib/vision/models/trt-${TRT:?set TRT in .env}:/app/models:ro             # read-only: engines are built; a missing one raises engine_missing
       - /var/lib/vision/data:/app/data                             # outside the repo: safe from git clean
       - /var/lib/vision/bootstrap.yaml:/app/config/bootstrap.yaml:ro # who this jetson is
     logging:

@@ -1,11 +1,16 @@
 # Hub: api-dashboard + postgres (+ a local Kafka for testing). Start: docker compose up -d --build
 # Production: set KAFKA_BOOTSTRAP to CampNeuron's Kafka in hub/.env and drop the kafka service.
+# Images pinned by digest (tag kept for people): the same file gives the same containers next month.
+x-logging: &logging   # every service: at most 5 x 50 MB of logs
+  driver: json-file
+  options: {max-size: "50m", max-file: "5"}
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+    logging: *logging
     environment:
       POSTGRES_USER: vision
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in hub/.env}
       POSTGRES_DB: vision
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -15,7 +20,8 @@ services:
       retries: 12
     restart: unless-stopped
   kafka:
-    image: apache/kafka:3.8.0
+    image: apache/kafka:3.8.0@sha256:c89f315cff967322c5d2021434b32271393cb193aa7ec1d43e97341924e57069
+    logging: *logging
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -34,8 +40,15 @@ services:
     restart: unless-stopped
   api-dashboard:
     build: .
+    logging: *logging
+    healthcheck:  # the hub's own /health (checks the database); the image has python, not curl
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
     environment:
-      DATABASE_URL: postgresql://vision:${POSTGRES_PASSWORD:-change-me}@postgres:5432/vision
+      DATABASE_URL: postgresql://vision:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in hub/.env}@postgres:5432/vision
       EVIDENCE_DIR: /data/evidence
       CONFIG_DIR: /data/configs
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka:9092}

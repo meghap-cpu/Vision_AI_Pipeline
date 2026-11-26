@@ -1,0 +1,6 @@
+# the hub image needs only requirements.txt and app/: settings, secrets and tests stay out
+.env
+.env.*
+configs
+tests
+**/__pycache__

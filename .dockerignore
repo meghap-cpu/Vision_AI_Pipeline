@@ -12,3 +12,6 @@ docs
 *.zip
 *.mp4
 **/.env
+# per-jetson files never go in the image: who this jetson is (mounted) and old local settings
+config/bootstrap.yaml
+config/node*.yaml

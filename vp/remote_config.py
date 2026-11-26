@@ -56,7 +56,11 @@ def _trial(data_dir):
 
 def load_node(bootstrap_path, cache_path="data/config_cache.yaml"):
     """Returns (settings, where they came from, content hash, config_url, info);
-    info = {"events": warnings for the outbox, "ignore": hub versions the watcher must not restart for}."""
+    info = {"events": warnings for the outbox, "ignore": hub versions the watcher must not restart for}.
+    The image has no bootstrap of its own: without one the node stops (SystemExit) instead of guessing who it is."""
+    if not os.path.isfile(bootstrap_path):  # a forgotten Docker mount shows up as an empty folder, not a missing file
+        raise SystemExit(f"no bootstrap file at {bootstrap_path} ({'a folder' if os.path.isdir(bootstrap_path) else 'missing'}):"
+                         " it says who this jetson is. In the container, mount it from /var/lib/vision/bootstrap.yaml")
     with open(bootstrap_path) as f:
         boot = yaml.safe_load(f)
     url = boot.get("config_url")

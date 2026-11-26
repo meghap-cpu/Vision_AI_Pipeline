@@ -110,8 +110,11 @@ MILESTONES
           [x] container per node tested (docker compose) - works, flatter memory than bare   (Day 13-16)
           [x] node data, engines, bootstrap moved to /var/lib/vision; versioned image
               (local/vision-pipeline:0.9.0); log limits; required values fail loudly         (26 Nov)
-          [ ] stage 1 gaps: heartbeat + HEALTHCHECK, bootstrap out of the image, base
-              pinned by digest, version in health, hub healthcheck, install script MAXN
+          [x] stage 1 fixes (0.9.1): images pinned by digest, bootstrap out of the image (node stops
+              and says so without the mount), models read-only, hub healthcheck + log limits,
+              hub .dockerignore, postgres password required                                    (26 Nov)
+          [ ] stage 1 left: heartbeat + HEALTHCHECK, version in health, daemon.json log
+              defaults, install script MAXN
           [~] test plan: what we measure, how, what "best" means: docs/k8s_test_plan.md (draft) (23 Nov)
           [ ] compare: bare + systemd / one container per node / split containers
           [ ] Kubernetes (K3s): one node on the pilot

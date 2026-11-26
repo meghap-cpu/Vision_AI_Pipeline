@@ -88,8 +88,21 @@ def test_rollback_and_watch():
     print("ok  watcher: ignores rolled-back settings, reports refused ones once (not every check), restarts for new ones")
 
 
+def test_bootstrap_missing():
+    """The image carries no bootstrap.yaml (who this jetson is): a forgotten mount must stop the node with a clear
+    reason, never run as some other jetson. Docker turns a missing host file into an empty folder, so both cases."""
+    d = tempfile.mkdtemp()
+    folder = os.path.join(d, "bootstrap.yaml"); os.mkdir(folder)  # what Docker mounts when the host file is missing
+    for path in (os.path.join(d, "missing.yaml"), folder):
+        try:
+            rc.load_node(path, os.path.join(d, "cache.yaml")); raise AssertionError(f"started without {path}")
+        except SystemExit as e:
+            assert "bootstrap" in str(e) and "/var/lib/vision/bootstrap.yaml" in str(e), str(e)
+    print("ok  no bootstrap (missing, or a folder from a forgotten mount): the node stops and says which file to mount")
+
+
 def run():
-    test_thorough_check(); test_rollback_and_watch()
+    test_thorough_check(); test_rollback_and_watch(); test_bootstrap_missing()
     print("PASS: bad settings refused with reasons; crash-looping settings rolled back; no restart loops")
 
 
