@@ -13,7 +13,9 @@ services:
     restart: unless-stopped     # also restarts after a settings change (exit 3) and after a reboot
     stop_signal: SIGINT
     stop_grace_period: 60s
-    shm_size: 1gb
+    shm_size: 1gb               # also holds the heartbeat file (/dev/shm/vp-heartbeat)
+    environment:
+      VP_FREEZE_TEST: ${VP_FREEZE_TEST:-}  # empty in production; =1 only for the watchdog test (SIGUSR2 freezes the loop)
     volumes:
       - /var/lib/vision/models/trt-${TRT:?set TRT in .env}:/app/models:ro             # read-only: engines are built; a missing one raises engine_missing
       - /var/lib/vision/data:/app/data                             # outside the repo: safe from git clean

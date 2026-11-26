@@ -113,8 +113,11 @@ MILESTONES
           [x] stage 1 fixes (0.9.1): images pinned by digest, bootstrap out of the image (node stops
               and says so without the mount), models read-only, hub healthcheck + log limits,
               hub .dockerignore, postgres password required                                    (26 Nov)
-          [ ] stage 1 left: heartbeat + HEALTHCHECK, version in health, daemon.json log
-              defaults, install script MAXN
+          [x] daemon.json log defaults (50 MB x 5, every container)                         (26 Nov)
+          [x] heartbeat + watchdog + HEALTHCHECK (0.9.2): main loop frozen -> process ends at 65 s,
+              Docker restarts it, healthy again at target (live test). Note: docker kill -s marks a
+              container "stopped by hand" and Docker won't restart it: signal from inside for tests (26 Nov)
+          [ ] stage 1 left: version in health, install script MAXN, kill -STOP test (sudo)
           [~] test plan: what we measure, how, what "best" means: docs/k8s_test_plan.md (draft) (23 Nov)
           [ ] compare: bare + systemd / one container per node / split containers
           [ ] Kubernetes (K3s): one node on the pilot

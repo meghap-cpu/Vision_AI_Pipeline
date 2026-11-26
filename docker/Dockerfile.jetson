@@ -25,4 +25,7 @@ COPY tests tests
 COPY vp vp
 # Settings come from the hub; bootstrap.yaml (mounted, never in the image: see .dockerignore) says who this jetson is
 # and where the hub is. Without the mount the node stops and says so.
+# Unhealthy when the main loop's heartbeat is over 60 s old (vp/heartbeat.py); start-up (engines loading) gets 5 min.
+# Docker only marks it; the node's own watchdog does the restart. Kubernetes will use the same command as liveness probe.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 CMD ["python3", "-m", "vp.heartbeat"]
 CMD ["python3", "-u", "-m", "vp.main", "config/bootstrap.yaml"]

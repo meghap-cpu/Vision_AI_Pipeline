@@ -17,6 +17,7 @@ import pyds
 
 from vp import worker
 from vp.health import HealthReporter
+from vp.heartbeat import Heartbeat
 from vp.outbox import Outbox
 from vp.retention import Retention
 from vp.uploader import Uploader
@@ -360,6 +361,16 @@ def main(path="config/node.yaml"):
     GLib.timeout_add_seconds(10, lambda: errors.run("report", report_once) or True)
     for sig in (signal.SIGINT, signal.SIGTERM):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, loop.quit)
+
+    def frozen():  # the watchdog found the main loop stuck: end everything, Docker (or run_node.sh) restarts the node
+        for p in mp.active_children():
+            p.kill()  # plugin workers too, or they would outlive the node on a bare jetson
+        os._exit(1)
+    heartbeat = Heartbeat(on_stale=frozen, log=lambda m: print(m, flush=True))
+    GLib.timeout_add_seconds(5, lambda: errors.run("heartbeat", heartbeat.beat) or True)
+    heartbeat.watch()  # arms at the first beat, so start-up never counts as frozen
+    if os.environ.get("VP_FREEZE_TEST"):  # test only (never set in production): SIGUSR2 freezes the main loop
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, lambda: time.sleep(1e9))
     print(f"[{settings.node_id}] starting {len(cams)} cameras, plugins: {list(workers)}", flush=True)
     if config_url:
         def settings_changed():
