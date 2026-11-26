@@ -28,4 +28,10 @@ COPY vp vp
 # Unhealthy when the main loop's heartbeat is over 60 s old (vp/heartbeat.py); start-up (engines loading) gets 5 min.
 # Docker only marks it; the node's own watchdog does the restart. Kubernetes will use the same command as liveness probe.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 CMD ["python3", "-m", "vp.heartbeat"]
+# Which code this is (vp/version.py: in every health report). Last, so a new commit rebuilds only this layer.
+# .git is never in the image: the commit comes from the build machine (docker/compose.node.yaml passes GIT_COMMIT).
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
+ENV VP_VERSION=$VERSION VP_COMMIT=$GIT_COMMIT
+LABEL org.opencontainers.image.version=$VERSION org.opencontainers.image.revision=$GIT_COMMIT
 CMD ["python3", "-u", "-m", "vp.main", "config/bootstrap.yaml"]

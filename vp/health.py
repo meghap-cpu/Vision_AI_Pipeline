@@ -1,5 +1,5 @@
 """Health reporter: every interval_s the node sends its health to the hub (POST /api/v1/nodes/<node_id>/health):
-fps per camera, offline cameras, dropped frames, plugin workers, unsent alerts, GPU load, temperatures, memory, disk.
+code version and commit (vp/version.py), fps per camera, offline cameras, dropped frames, plugin workers, unsent alerts, GPU load, temperatures, memory, disk.
 Best effort: an unreachable hub just misses a report, and missing reports are how the hub spots a dead node.
 Values the device can't provide (e.g. Jetson sensors on a PC) are left out."""
 import glob
@@ -10,6 +10,8 @@ import threading
 import time
 import urllib.request
 from datetime import datetime
+
+from vp.version import COMMIT, VERSION
 
 
 class HealthReporter:
@@ -42,7 +44,7 @@ class HealthReporter:
     def report(self):
         """Always returns a report: each value is read on its own, and a value that fails is only named in
         health_errors. A missing report means "jetson down" at the hub, so a stats hiccup must never cause one."""
-        h = {"node_id": self.node_id, "site_id": self.site_id,
+        h = {"node_id": self.node_id, "site_id": self.site_id, "version": VERSION, "commit": COMMIT,
              "time": datetime.now().astimezone().isoformat(timespec="seconds"),
              "uptime_s": int(time.time() - self.started)}
         errors = []
