@@ -1,4 +1,6 @@
-"""Runs a node: pipeline from settings, frames to plugin workers, events to the outbox with snapshots."""
+"""Runs a node: pipeline from settings, frames to plugin workers, events to the outbox with snapshots.
+Exit codes (the supervisor restarts on them; full table: docs/exit_codes.md): 0 clean stop, 1 something broke
+(pipeline error, frozen loop, no bootstrap or settings, crash), 3 planned restart (new settings, memory guard)."""
 import multiprocessing as mp
 from dataclasses import replace
 import os
