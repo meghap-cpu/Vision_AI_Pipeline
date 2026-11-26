@@ -13,7 +13,7 @@ parsers/        C++ output parsers for DeepStream (compiled on the jetson: tools
 tests/          node tests, one file each, no GPU or cameras needed: tools/run_tests.sh (also run in the image's test stage; not shipped)
 docker/         the node's image (Dockerfile.jetson), compose file, .env (VERSION, TRT)
 hub/            the hub: FastAPI + Postgres + Kafka (own compose, own tests); configs/ = each node's settings
-tools/          setting up and running nodes: install_node.sh, release.sh, run_tests.sh, check_daily.sh, services
+tools/          setting up and running nodes: install_node.sh, release.sh, run_tests.sh, check_daily.sh, hub_backup.sh, services
   bench/        the pilot's test bench: fake cameras, stand-in VLM, stress, soak, network/disk drills, memory logs
   lab/          one-off experiments and tuning: record + replay poses, tracker compare, smart-record probe
 docs/           exit codes, K8s test plan, Kafka contract changes

@@ -132,8 +132,11 @@ MILESTONES
           [x] six questions answered (README): Recreate, 1 replica, pinned, hostPath Directory,
               bootstrap ConfigMap, no Service for the node, heartbeat liveness + startup probe  (26 Nov)
           [ ] settings change without exiting (exit 3 = CrashLoopBackOff under K3s)
-          [ ] registry: where (hub machine?), so every jetson pulls the same build
-          [ ] Postgres nightly backup, kept off the machine, restore tested once (where to?)
+          [ ] registry on the hub jetson (decided 26 Nov), after the SSD: on this disk it would hold a
+              second, compressed copy of the image (~2-3 GB) and push the disk past K3s's ~85%
+          [x] Postgres nightly backup on this jetson (decided 26 Nov): tools/hub_backup.sh, cron 03:15,
+              14 days, restore test into a scratch database passed (861k events); daily check shows
+              its age. Not off the machine yet: copy to the SSD / .154 when there is one      (26 Nov)
           [ ] replace-the-container and reboot tests again on /var/lib/vision (stage 1 leftovers)
           [ ] SSD before K3s (disk 81%; K3s deletes images above ~85%)
           [~] test plan: what we measure, how, what "best" means: docs/k8s_test_plan.md (draft) (23 Nov)

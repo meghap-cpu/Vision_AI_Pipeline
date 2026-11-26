@@ -41,7 +41,11 @@ with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as c:
         hot = max(temps.values()) if temps else None
         print(f"  {r['node_id']}: seen {r['seen']}, {'DOWN since ' + str(r['down_since']) if r['down_since'] else 'up'}, "
               f"uptime {round(float(rep.get('uptime_s', 0)) / 3600, 1)} h, slow {rep.get('cameras_slow')}, "
-              f"offline {rep.get('cameras_offline')}, unsent {rep.get('unsent_alerts')}, "
+              f"version {rep.get('version')} ({rep.get('commit')}), offline {rep.get('cameras_offline')}, unsent {rep.get('unsent_alerts')}, "
               f"events_refused {rep.get('events_refused')}, photos_refused {rep.get('photos_refused')}, "
               f"hottest {hot} C, disk free {rep.get('disk_free_gb')} GB")
 EOF
+B=$(ls -t /var/lib/vision-hub/backups/vision-*.dump 2>/dev/null | head -1)
+echo; echo "-- hub database backup (tools/hub_backup.sh, nightly 03:15)"
+if [ -z "$B" ]; then echo "  NONE: no backup in /var/lib/vision-hub/backups"
+else echo "  newest $(basename "$B"), $(( ($(date +%s) - $(stat -c %Y "$B")) / 3600 )) h old$([ -n "$(find "$B" -mmin +1560)" ] && echo "  << OVER 26 h: check backup.log")"; fi
