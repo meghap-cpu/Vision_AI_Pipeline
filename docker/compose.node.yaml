@@ -4,17 +4,22 @@
 # On the host, clocks still need locking at boot (jetson_clocks); the container can't do that.
 services:
   vision-node:
+    image: ${REGISTRY:-local}/vision-pipeline:${VERSION:?set VERSION in .env}
     build:
       context: ..
       dockerfile: docker/Dockerfile.jetson
-    image: vision-pipeline:jetson
     runtime: nvidia
     network_mode: host          # cams, hub and VLM are reached exactly as from the host
     restart: unless-stopped     # also restarts after a settings change (exit 3) and after a reboot
     stop_signal: SIGINT
-    stop_grace_period: 30s
+    stop_grace_period: 60s
     shm_size: 1gb
     volumes:
-      - ../models/trt-10.3.0.26:/app/models                                  # ONNX + engines built on this jetson
-      - ../data:/app/data                                      # outbox, snapshots, settings copy
-      - ../config/bootstrap.yaml:/app/config/bootstrap.yaml:ro # who this jetson is
+      - /var/lib/vision/models/trt-${TRT:?set TRT in .env}:/app/models             # add :ro once engines are built
+      - /var/lib/vision/data:/app/data                             # outside the repo: safe from git clean
+      - /var/lib/vision/bootstrap.yaml:/app/config/bootstrap.yaml:ro # who this jetson is
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5" 

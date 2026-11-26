@@ -7,3 +7,8 @@ hub
 tools
 *.log
 **/__pycache__
+design-docs
+docs
+*.zip
+*.mp4
+**/.env

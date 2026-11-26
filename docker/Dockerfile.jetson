@@ -17,8 +17,8 @@ RUN pip3 install --no-cache-dir --no-deps \
     && python3 -c "import numpy, cv2, yaml, gi; print('numpy', numpy.__version__, '| cv2', cv2.__version__, '| yaml', yaml.__version__)"
 WORKDIR /app
 COPY parsers/*.so parsers/
-COPY vp vp
 COPY config config
 COPY tests tests
+COPY vp vp
 # Settings come from the hub; bootstrap.yaml (mounted) says who this jetson is and where the hub is
 CMD ["python3", "-u", "-m", "vp.main", "config/bootstrap.yaml"]

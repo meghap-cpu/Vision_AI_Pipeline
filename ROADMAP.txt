@@ -105,9 +105,13 @@ MILESTONES
                   hub settings in compose, vision.health in site time                        (23 Nov)
               [x] risks: man-down 2nd alarm, rule clashes, hub event loop, spill letterbox   (23 Nov)
               [x] feature log Days 17-21, walkthrough and design spec updated, deck fixes    (23 Nov)
-              [ ] check (tools/check_daily.sh): PPE open near 0; spill alerts ~0/day         (24 Nov)
+              [x] check (tools/check_daily.sh): PPE open 0; spill alerts 0                   (26 Nov)
   [ ] M10 Containerisation and Kubernetes (after the review)
           [x] container per node tested (docker compose) - works, flatter memory than bare   (Day 13-16)
+          [x] node data, engines, bootstrap moved to /var/lib/vision; versioned image
+              (local/vision-pipeline:0.9.0); log limits; required values fail loudly         (26 Nov)
+          [ ] stage 1 gaps: heartbeat + HEALTHCHECK, bootstrap out of the image, base
+              pinned by digest, version in health, hub healthcheck, install script MAXN
           [~] test plan: what we measure, how, what "best" means: docs/k8s_test_plan.md (draft) (23 Nov)
           [ ] compare: bare + systemd / one container per node / split containers
           [ ] Kubernetes (K3s): one node on the pilot
