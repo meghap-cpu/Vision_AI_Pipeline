@@ -153,13 +153,13 @@ models:
   - cam05
   - cam06
 vlm:
-  url: http://127.0.0.1:8001/v1
-  backup_url: http://127.0.0.1:8002/v1
+  url: http://192.168.0.117:8001/v1
+  backup_url: http://192.168.0.117:8002/v1
   _real_url: http://192.168.0.119:8010/v1
   model: cpatonn/Qwen3-VL-4B-Instruct-AWQ-4bit
   timeout_s: 8    # a stuck VLM hands over to the backup in time (worker at height: 10 s)
 hub:
-  url: http://127.0.0.1:8100
+  url: http://192.168.0.117:8100
 retention:
   max_memory_gb: 8
   snapshot_keep_hours: 24
