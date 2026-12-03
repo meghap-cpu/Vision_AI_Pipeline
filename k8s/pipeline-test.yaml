@@ -9,7 +9,7 @@ metadata:
   name: pipeline-test
   namespace: vision-test
   annotations:
-    kubernetes.io/change-cause: "0.9.4: add startup and liveness checks"
+    kubernetes.io/change-cause: "0.9.4: settings from ConfigMap pipeline-test-settings"
 spec:
   replicas: 1
   strategy:
@@ -37,7 +37,7 @@ spec:
           volumeMounts:
             - { name: data,      mountPath: /app/data }
             - { name: models,    mountPath: /app/models, readOnly: true }
-            - { name: bootstrap, mountPath: /app/config/bootstrap.yaml, readOnly: true }
+            - { name: bootstrap, mountPath: /app/config/bootstrap.yaml, subPath: bootstrap.yaml, readOnly: true }
             - { name: shm,       mountPath: /dev/shm }
           startupProbe:
             exec: { command: ["python3", "-m", "vp.heartbeat"] }
@@ -52,5 +52,5 @@ spec:
       volumes:
         - { name: data,      hostPath: { path: /var/lib/vision/data, type: Directory } }
         - { name: models,    hostPath: { path: /var/lib/vision/models/trt-10.3.0.26, type: Directory } }
-        - { name: bootstrap, hostPath: { path: /var/lib/vision/bootstrap.yaml, type: File } }
+        - { name: bootstrap, configMap: { name: pipeline-test-settings } }
         - { name: shm,       emptyDir: { medium: Memory, sizeLimit: 1Gi } }
