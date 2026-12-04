@@ -1,3 +1,4 @@
+# Settings for pilot-01 in CampNeuron's shape (served by the hub)
 node_id: pilot-01
 site_id: camp-01
 engine:
@@ -87,27 +88,27 @@ models:
 - name: spill
   config: config/pgie_spill.txt
   gie_id: 5
-  interval: 4
+  interval: 4   # every 5th frame (~1 check/s per camera at 5 fps)
   input:
   - 3
   - 640
   - 640
   tensor: images
-  cameras:
+  cameras:      # only the cameras with a spill rule (no list = every camera)
   - cam05
 vlm:
   url: http://192.168.0.117:8001/v1
   backup_url: http://192.168.0.117:8002/v1
   _real_url: http://192.168.0.119:8010/v1
   model: cpatonn/Qwen3-VL-4B-Instruct-AWQ-4bit
-  timeout_s: 8
+  timeout_s: 8    # a stuck VLM hands over to the backup in time (worker at height: 10 s)
 hub:
   url: http://192.168.0.117:8100
 retention:
   max_memory_gb: 8
   snapshot_keep_hours: 24
   snapshot_max_gb: 2
-  outbox_keep_days: 2
+  outbox_keep_days: 2   # the hub keeps the record; the jetson only needs a buffer
   disk_warn_free_gb: 2
 model_versions:
   ppe: ppe-merged rfdetr v1
