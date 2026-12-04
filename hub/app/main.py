@@ -237,3 +237,65 @@ const note=prompt('Note (optional):','')||'';
 const r=await fetch('/api/v1/incidents/'+encodeURIComponent(id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({by,note})});
 if(!r.ok)alert('Could not close: '+r.status);load();});
 load();setInterval(load,5000);</script></body></html>"""
+
+
+# ---- Demo page: which node watches the demo camera, live (GET /demo) ----
+DEMO_CAMERA = os.environ.get("DEMO_CAMERA", "realcam")
+
+
+@app.get("/api/v1/demo/status")
+def demo_status(camera: str = DEMO_CAMERA):
+    """Nodes (up/down, cameras from their last health report) and the demo camera's latest alerts."""
+    if not NODE_ID.match(camera):
+        raise HTTPException(400, "bad camera id")
+    with pool.connection() as c:
+        nodes = c.execute(
+            "SELECT node_id, last_seen, down_since, report->'cameras_fps' AS cameras, "
+            "report->>'version' AS version, report->>'gpu_load_pct' AS gpu FROM nodes ORDER BY node_id").fetchall()
+        alerts = c.execute(
+            "SELECT event_id, ts, node_id, class, severity, has_evidence FROM events "
+            "WHERE camera_id = %s AND ts > now() - interval '1 hour' ORDER BY ts DESC LIMIT 8", (camera,)).fetchall()
+    out = [dict(n, cameras=n["cameras"] or {}, status="down" if n["down_since"] else "up") for n in nodes]
+    return {"camera": camera,
+            "watched_by": [n["node_id"] for n in out if n["status"] == "up" and camera in n["cameras"]],
+            "nodes": out,
+            "alerts": [dict(a, event_id=str(a["event_id"]),
+                            photo=f"/api/v1/evidence/{a['event_id']}" if a["has_evidence"] else None) for a in alerts]}
+
+
+@app.get("/demo", response_class=HTMLResponse)
+def demo_page():
+    return """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live failover</title><style>
+:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{margin:1.5rem;max-width:1100px}
+h1{font-size:1.4rem;margin:0 0 1rem}#banner{padding:1rem 1.2rem;border-radius:10px;font-size:1.4rem;font-weight:700;margin-bottom:1rem}
+.ok{background:#1b5e2026;color:#2e7d32}.bad{background:#c6282826;color:#c62828}
+#nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem;margin-bottom:1.5rem}
+.node{border:2px solid #8884;border-radius:10px;padding:1rem}.node.up{border-color:#2e7d32}.node.down{border-color:#c62828;opacity:.75}
+.node h2{margin:0 0 .4rem;font-size:1.2rem;display:flex;justify-content:space-between}.st{font-size:1rem}
+.up .st{color:#2e7d32}.down .st{color:#c62828}.meta{font-size:.85rem;opacity:.75;margin-bottom:.5rem}
+.cam{display:inline-block;padding:.15rem .45rem;margin:.15rem;border-radius:6px;background:#8882;font-size:.85rem}
+.cam.demo{background:#1565c0;color:#fff;font-weight:700}
+table{border-collapse:collapse;width:100%}td,th{padding:.4rem .6rem;border-bottom:1px solid #8884;text-align:left;vertical-align:middle}
+img{max-width:220px;border-radius:6px}.critical{color:#c62828;font-weight:600}.warning{color:#b26a00;font-weight:600}
+#err{color:#c62828}</style></head><body>
+<h1>Live failover <small id="upd"></small> <span id="err"></span></h1>
+<div id="banner">Loading…</div><div id="nodes"></div>
+<h2 style="font-size:1.1rem">Latest alerts from <span id="cam"></span></h2>
+<table><thead><tr><th>Time</th><th>From</th><th>Alert</th><th>Photo</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago=t=>{const s=Math.round((Date.now()-new Date(t))/1000);return s<90?s+' s ago':Math.round(s/60)+' min ago'};
+async function load(){try{const d=await (await fetch('/api/v1/demo/status')).json();
+document.getElementById('err').textContent='';document.getElementById('upd').textContent='updated '+new Date().toLocaleTimeString();
+document.getElementById('cam').textContent=d.camera;const b=document.getElementById('banner');
+b.className=d.watched_by.length?'ok':'bad';
+b.textContent=d.watched_by.length?`${d.camera} is watched by ${d.watched_by.join(' + ')}`:`${d.camera} is NOT watched by any node`;
+document.getElementById('nodes').innerHTML=d.nodes.map(n=>`<div class="node ${n.status}"><h2>${esc(n.node_id)}<span class="st">${n.status.toUpperCase()}</span></h2>
+<div class="meta">last report ${esc(ago(n.last_seen))}${n.down_since?' · down since '+new Date(n.down_since).toLocaleTimeString():''}${n.gpu?' · GPU '+esc(n.gpu)+'%':''}${n.version?' · v'+esc(n.version):''}</div>
+<div>${Object.keys(n.cameras).sort().map(c=>`<span class="cam ${c===d.camera?'demo':''}">${esc(c)}</span>`).join('')||'<i>no cameras</i>'}</div>
+<div class="meta" style="margin-top:.4rem">${Object.keys(n.cameras).length} cameras</div></div>`).join('');
+document.getElementById('rows').innerHTML=d.alerts.map(a=>`<tr><td>${new Date(a.ts).toLocaleTimeString()}</td><td><b>${esc(a.node_id)}</b></td>
+<td class="${esc(a.severity)}">${esc(a.class)}</td><td>${a.photo?`<img src="${esc(a.photo)}" loading="lazy">`:''}</td></tr>`).join('')||'<tr><td colspan="4"><i>No alerts in the last hour</i></td></tr>';
+}catch(e){document.getElementById('err').textContent='hub not answering'}}
+load();setInterval(load,3000);</script></body></html>"""
