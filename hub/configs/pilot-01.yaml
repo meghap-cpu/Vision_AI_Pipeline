@@ -95,7 +95,6 @@ models:
   tensor: images
   cameras:
   - cam05
-  - cam06
 vlm:
   url: http://192.168.0.117:8001/v1
   backup_url: http://192.168.0.117:8002/v1
