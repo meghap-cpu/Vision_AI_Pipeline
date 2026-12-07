@@ -28,6 +28,15 @@ done
 
 if [ "$1" = "--hub" ]; then
   echo "=== hub tests (scratch database vision_test)"
+  # the scratch database is made here if missing (a new hub has only the live one); never touches the live database
+  if sg docker -c "cd hub && docker compose exec -T postgres psql -U vision -d postgres -tAc \
+      \"SELECT 1 FROM pg_database WHERE datname = 'vision_test'\"" 2>"$LOG/vision_test.log" | grep -qx 1; then :
+  elif sg docker -c "cd hub && docker compose exec -T postgres createdb -U vision vision_test" >>"$LOG/vision_test.log" 2>&1; then
+    echo "  made the scratch database vision_test"
+  else
+    echo "  FAIL  vision_test: cannot reach the hub's postgres or make the database (start it: cd hub && docker compose up -d postgres)"
+    failed+=("vision_test"); n=$((n + 1))
+  fi
   for f in hub/tests/test_*.py; do
     name=$(basename "$f" .py)
     check "hub.$name" sg docker -c "cd hub && docker compose run --rm --no-deps -v ./app:/app/app -v ./tests:/app/tests \

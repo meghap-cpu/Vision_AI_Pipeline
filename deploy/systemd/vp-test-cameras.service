@@ -1,5 +1,8 @@
-# TEST BENCH ONLY (pilot): starts mediamtx and 16 looping fake RTSP cameras at boot.
+# TEST BENCH ONLY (pilot): starts mediamtx and 16 looping fake RTSP cameras at boot (rtsp://127.0.0.1:8554/cam0..cam15).
 # Never install on production jetsons: they have real cameras.
+# Needs: mediamtx in ~/mediamtx, ffmpeg, and the clip ~/Videos/vision-pipeline/test_clip.mp4.
+# VP_USER is replaced with the jetson's own user when installing (docs/guidebook.md, step 6):
+#   sed "s/VP_USER/$USER/g" deploy/systemd/vp-test-cameras.service | sudo tee /etc/systemd/system/vp-test-cameras.service
 [Unit]
 Description=Vision pilot test bench: 16 fake RTSP cameras
 After=network-online.target
@@ -8,9 +11,9 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-User=megha
-WorkingDirectory=/home/megha/vision-pipeline
-ExecStart=/home/megha/vision-pipeline/tools/bench/start_test_cameras.sh 16
+User=VP_USER
+WorkingDirectory=/home/VP_USER/vision-pipeline
+ExecStart=/home/VP_USER/vision-pipeline/tools/bench/start_test_cameras.sh 16
 
 [Install]
 WantedBy=multi-user.target

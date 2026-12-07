@@ -1,12 +1,14 @@
 # TEST BENCH ONLY (pilot): stand-in VLM on port %i. One per port: vp-standin-vlm@8001 (main), @8002 (backup).
 # Never install on production jetsons: they use the real VLM jetsons. Log: /tmp/standin_vlm_%i.log
+# VP_USER is replaced with the jetson's own user when installing (docs/guidebook.md, step 4):
+#   sed "s/VP_USER/$USER/g" deploy/systemd/vp-standin-vlm@.service | sudo tee /etc/systemd/system/vp-standin-vlm@.service
 [Unit]
 Description=Vision pilot test bench: stand-in VLM on port %i
 After=network-online.target
 
 [Service]
-User=algosium
-WorkingDirectory=/home/algosium/vision-pipeline
+User=VP_USER
+WorkingDirectory=/home/VP_USER/vision-pipeline
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 tools/bench/standin_vlm.py --port %i --delay 1.7
 StandardOutput=append:/tmp/standin_vlm_%i.log

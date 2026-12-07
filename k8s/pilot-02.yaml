@@ -10,7 +10,7 @@ metadata:
   namespace: vision
 data:
   bootstrap.yaml: |
-    # Bootstrap: who I am and where my settings come from (the hub on jetson2)
+    # Bootstrap: who I am and where my settings come from (the hub)
     node_id: pilot-02
     config_url: http://192.168.0.117:8100/api/v1/nodes/pilot-02/config
 ---
