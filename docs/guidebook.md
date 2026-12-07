@@ -199,11 +199,16 @@ grep HUB_PUBLIC_URL ~/vision-pipeline/hub/.env     # must show http://<boss-addr
 chmod 600 ~/vision-pipeline/hub/.env
 ```
 
-3. Start the hub:
+3. Build and start the hub. The first line starts its database, which the tests need:
 
 ```bash
-cd ~/vision-pipeline/hub && docker compose up -d --build
+cd ~/vision-pipeline/hub && docker compose up -d postgres
+cd ~/vision-pipeline && tools/release_hub.sh --deploy
 ```
+
+The release tool runs every test, builds the hub as `local/vision-hub:<version>` (the version is in `hub/compose.yaml`), tags it in Git and starts it. A version that was already released is built again from the same code. Never use `docker compose up -d --build` for the hub: it would build changed code under an old version number.
+
+Going back to an older hub: `cd ~/vision-pipeline/hub && HUB_VERSION=<old> docker compose up -d api-dashboard`. To stay on it, put `HUB_VERSION=<old>` in `hub/.env`, and take that line out again to go forward. Only the program goes back; the alerts stay in the database.
 
 4. Start the test helpers (stand-ins for the big AI checker). The first line copies the service file into place with your own user name in it:
 
@@ -226,7 +231,7 @@ Moving an old hub that already has alerts? Back it up and restore it on the new 
 
 **Done when:**
 
-- `curl http://<boss-address>:8100/health` shows `"status":"ok"`.
+- `curl http://<boss-address>:8100/health` shows `"status":"ok"` and the hub's `"version"`.
 - `systemctl is-active vp-standin-vlm@8001 vp-standin-vlm@8002` shows `active` twice.
 - The first backup ends with a line saying `ok`, and the backup test says `restore test passed`.
 

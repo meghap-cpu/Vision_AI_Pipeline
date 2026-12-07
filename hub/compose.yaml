@@ -1,4 +1,6 @@
-# Hub: api-dashboard + postgres (+ a local Kafka for testing). Start: docker compose up -d --build
+# Hub: api-dashboard + postgres (+ a local Kafka for testing). Build and start a version: tools/release_hub.sh --deploy
+# The hub's version is HUB_VERSION's default below (both lines): raise it for every release. Old versions stay as
+# images, so going back is:  HUB_VERSION=<old> docker compose up -d api-dashboard
 # Production: set KAFKA_BOOTSTRAP to CampNeuron's Kafka in hub/.env and drop the kafka service.
 # Images pinned by digest (tag kept for people): the same file gives the same containers next month.
 x-logging: &logging   # every service: at most 5 x 50 MB of logs
@@ -39,7 +41,12 @@ services:
       - kafkadata:/var/lib/kafka/data
     restart: unless-stopped
   api-dashboard:
-    build: .
+    image: local/vision-hub:${HUB_VERSION:-0.3.0}
+    build:
+      context: .
+      args:
+        VERSION: ${HUB_VERSION:-0.3.0}
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     logging: *logging
     healthcheck:  # the hub's own /health (checks the database); the image has python, not curl
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=5)"]

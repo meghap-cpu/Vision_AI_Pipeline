@@ -28,7 +28,7 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 ## Deploy and test
 
 - Node code: `docker compose -f docker/compose.node.yaml up -d --build` (from the project folder; start the hub first). New version: raise `VERSION` in `docker/.env`. A stopped node stays stopped across reboots (`unless-stopped`): it was off 24-26 Nov unnoticed, so check `docker ps` after any manual stop
-- Hub code: `cd hub && docker compose up -d --build api-dashboard` (`.env` changes: `docker compose up -d api-dashboard`)
+- Hub code: raise the version in `hub/compose.yaml` (`HUB_VERSION`, both lines), commit, then `tools/release_hub.sh --deploy` (image `local/vision-hub:<version>`, git tag `hub-v<version>`). Back to an old hub: `cd hub && HUB_VERSION=<old> docker compose up -d api-dashboard`. `.env` changes: `docker compose up -d api-dashboard`
 - **After every build: `docker image prune -f`** (each build leaves the old ~5 GB image behind)
 - Node settings: `hub/configs/pilot-01.yaml`. **Saving it deploys it: the node restarts by itself.** Bad settings are refused with reasons; last known good kept; rollback after 3 failed starts
 - All tests: `tools/run_tests.sh` (node, ~40 s, no GPU) or `tools/run_tests.sh --hub` (adds the hub tests on the scratch database `vision_test`, never the live one). Exit 1 on any failure

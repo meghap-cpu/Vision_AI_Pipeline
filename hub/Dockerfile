@@ -5,5 +5,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
+# which code this is (hub/app/version.py): the version from hub/compose.yaml, the commit from tools/release_hub.sh
+ARG VERSION=dev
+ARG GIT_COMMIT=unknown
+ENV HUB_VERSION=$VERSION HUB_COMMIT=$GIT_COMMIT
+LABEL org.opencontainers.image.version=$VERSION org.opencontainers.image.revision=$GIT_COMMIT
 EXPOSE 8100
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8100"]

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs every test: the node tests (tests/test_*.py, each one runs itself) and, with --hub, the hub tests in the hub
 # container against the scratch database vision_test (never the live one). One line per file; full output of each
-# in the log folder. Exit code 1 if anything failed, so it can gate a deploy.
+# in the log folder. Exit code 1 if anything failed, so it can gate a deploy. The hub tests build and use their own
+# image local/vision-hub:test, never a release's (tools/release_hub.sh).
 #   tools/run_tests.sh          node tests (~1 min, no GPU, no cameras needed)
 #   tools/run_tests.sh --hub    node tests + hub tests (needs the hub's postgres running)
 cd "$(dirname "$0")/.." || exit 1
@@ -39,7 +40,7 @@ if [ "$1" = "--hub" ]; then
   fi
   for f in hub/tests/test_*.py; do
     name=$(basename "$f" .py)
-    check "hub.$name" sg docker -c "cd hub && docker compose run --rm --no-deps -v ./app:/app/app -v ./tests:/app/tests \
+    check "hub.$name" sg docker -c "cd hub && HUB_VERSION=test docker compose run --build --rm --no-deps -v ./app:/app/app -v ./tests:/app/tests \
       api-dashboard sh -c 'DATABASE_URL=\${DATABASE_URL%/*}/vision_test python -m tests.$name'"
   done
 fi

@@ -17,6 +17,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from . import background, failover
+from .version import COMMIT, VERSION
 
 DB_URL = os.environ.get("DATABASE_URL", "postgresql://vision:change-me@localhost:5432/vision")
 EVIDENCE = Path(os.environ.get("EVIDENCE_DIR", "/data/evidence"))
@@ -45,6 +46,7 @@ pool = ConnectionPool(DB_URL, min_size=1, max_size=8, open=False, kwargs={"row_f
 
 @asynccontextmanager
 async def lifespan(app):
+    print(f"hub version {VERSION} ({COMMIT}): starting", flush=True)
     pool.open(wait=True, timeout=60)
     with pool.connection() as c:
         c.execute(SCHEMA)
@@ -54,7 +56,7 @@ async def lifespan(app):
     pool.close()
 
 
-app = FastAPI(title="api-dashboard", version="0.2", lifespan=lifespan)
+app = FastAPI(title="api-dashboard", version=VERSION, lifespan=lifespan)
 
 
 @app.get("/health")
@@ -64,7 +66,7 @@ def health():
             c.execute("SELECT 1")
     except Exception as e:
         raise HTTPException(503, f"database unavailable: {str(e)[:200]}")
-    return {"status": "ok", "database": "ok"}
+    return {"status": "ok", "database": "ok", "version": VERSION, "commit": COMMIT}
 
 
 async def _json(request: Request):
