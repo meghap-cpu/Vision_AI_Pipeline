@@ -20,6 +20,7 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - JetPack 6.2.1 · L4T R36.4.7 · CUDA 12.6 · TensorRT 10.3 · DeepStream 7.1 · pyds 1.2.0 · system Python 3.10 (`/usr/bin/python3` with `PYTHONDONTWRITEBYTECODE=1`; not conda)
 - Project `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`; `data/`, `models/`, logs, `hub/.env` ignored). **Node data and engines live outside the repo since 26 Nov**: `/var/lib/vision/data` (outbox, photos, settings copies), `/var/lib/vision/models/trt-10.3.0.26` (ONNX + engines), `/var/lib/vision/bootstrap.yaml` (who this jetson is). Image `local/vision-pipeline:<VERSION>`, version and TensorRT folder in `docker/.env`. Build with `GIT_COMMIT=$(git describe --always --dirty) docker compose -f docker/compose.node.yaml up -d --build`: every health report then carries `version` and `commit`. New jetson: `tools/install_node.sh --check --container`, then the same without `--check` (+ `--node-id --hub --onnx --start`)
 - **Node runs as a container**: `docker/compose.node.yaml` (systemd `vision-node` is disabled; `tools/run_node.sh` for dev). Memory flat in the container (+34 MB/day over 66 h; the bare node grew 0.5–1.6 GB/day)
+- **Since 7 Dec, `pilot-01` on jetson3 runs in K3s, not docker compose**: `k8s/pilot-01.yaml` (deployment `pipeline-pilot-01`, namespace `vision`), data in `/var/lib/vision/pilot-01/data`. The old Docker container and jetson3's Docker images are deleted (disk). Going back: see "Going back to Docker" below
 - Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `~/Videos/vision-pipeline/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`. Unit files: `deploy/systemd/` (test bench), `tools/jetson-clocks.service`
 - Power mode **MAXN** since 23 Nov (`nvpmodel -q` = 0; GPU up to 1300 MHz, was MODE_50W at 816 MHz). The mode survives a reboot. Capacity rows are at 50W unless marked MAXN. Back to 50W: `sudo nvpmodel -m 3`. Watch `hottest` on a hot site
 - Disk: eMMC 57 GB, **~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), node outbox 2 days, hub photos 3 GB (`EVIDENCE_MAX_GB=3`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 1 day (`retention.ms` on the topic; deletes whole pieces of up to 1 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. 26 Nov: `~/miniforge3`, `~/vision-pipeline.zip` and old trial models removed, **12 GB free**. NVMe SSD still not fitted
@@ -34,6 +35,38 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - All tests: `tools/run_tests.sh` (node, ~40 s, no GPU) or `tools/run_tests.sh --hub` (adds the hub tests on the scratch database `vision_test`, never the live one). Exit 1 on any failure
 - Postgres: `sg docker -c "docker compose exec -T postgres psql -U vision -d vision -c \"…\""` from `hub/` (more reliable than the Kafka console consumer)
 - Replays without the GPU: `tools/lab/record_poses.py [--ppe]` records boxes/poses from a clip, `tools/lab/replay.py` feeds them to a plugin
+
+### Going back to Docker (pilot-01 on jetson3)
+
+Only if pilot-01 fails in K3s. jetson3 has no Docker image any more, so this downloads 5.4 GB from the program store on jetson2 (~7 min over Wi-Fi). pilot-01's cameras are unwatched from the first command until pilot-02 takes them over (~2.5–4 min: the hub calls pilot-01 down after 90 s, pilot-02 checks every 60 s and restarts), and pilot-02 watches them until the Docker pilot-01 is back. Run on jetson3, one box at a time:
+
+1. Stop pilot-01 in K3s and wait until it is gone (never two copies). The deployment stays, at 0, for going forward again:
+   ```bash
+   kubectl scale deploy/pipeline-pilot-01 -n vision --replicas=0
+   kubectl get pods -n vision -l node=pilot-01        # repeat until it prints "No resources found"
+   ```
+2. Make room. The download needs at least 15 GB free (guidebook, Lessons). If `df -h /` shows less, remove K3s's copy of the program (no program uses it now; going forward again downloads it back):
+   ```bash
+   df -h /
+   sudo k3s crictl rmi 192.168.0.117:5000/vision-pipeline:0.9.4      # only if under 15 GB free
+   ```
+3. Download the program into Docker and give it the name compose uses (the second name takes no space):
+   ```bash
+   docker pull 192.168.0.117:5000/vision-pipeline:0.9.4
+   docker tag 192.168.0.117:5000/vision-pipeline:0.9.4 local/vision-pipeline:0.9.4
+   ```
+4. Move the data back and start the Docker pilot-01 (`/var/lib/vision/bootstrap.yaml` is still there):
+   ```bash
+   sudo mv /var/lib/vision/pilot-01/data /var/lib/vision/data
+   cd ~/vision-pipeline && docker compose -f docker/compose.node.yaml up -d
+   ```
+5. Check: must show `settings from: hub` and `starting 8 cameras`, and the hub `pilot-01 up` within a minute:
+   ```bash
+   docker logs --since 2m docker-vision-node-1 | grep -E "settings from|starting"
+   curl -s http://192.168.0.117:8100/api/v1/nodes
+   ```
+
+Going forward to K3s again: stop the Docker copy (`docker compose -f docker/compose.node.yaml stop`, `docker update --restart=no docker-vision-node-1`), move the data to `/var/lib/vision/pilot-01/data`, then `kubectl scale deploy/pipeline-pilot-01 -n vision --replicas=1`. Never both at once.
 
 ## Node (`vp/`)
 

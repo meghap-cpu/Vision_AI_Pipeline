@@ -487,6 +487,15 @@ Changed a machine by hand? Put the change in Git or in this guide the same day.
 8. **Keep old things for a week.** Delete old data only once the new setup has worked for 7 days.
 9. **Write down what broke.** Add it to this guide, so nobody hits it twice.
 
+## Lessons
+
+What went wrong once, and the rule that stops it happening again.
+
+**Dec 7, 2026: a full memory card froze a camera program.** jetson3's memory card was 93% full. A big download (the 5.4 GB program, which takes about 9 GB in K3s) ran at the same time as checks of how much space each folder uses (`du`). The card could not keep up, pilot-01 froze, and its cameras were unwatched for 3.5 minutes until it restarted.
+
+- **Rule:** before a big download, check `df -h /` shows **at least 15 GB free**. If not, free space first.
+- **Rule:** **never run disk-size checks (`du`) while cameras are live** on that Jetson. Even checks that only read can freeze the camera program.
+
 ## Words you will see
 
 | Word | Meaning |
