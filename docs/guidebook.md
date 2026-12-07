@@ -54,20 +54,20 @@ In the steps below, use the values from your table: `<boss>` and `<boss-address>
 
 **Why:** each Jetson needs its name, an address that never changes, and Wi-Fi that does not fall asleep.
 
-**Do this** on the laptop, once for each Jetson:
+**Do this** on the laptop, once for each Jetson. The Jetson starts with an address the router gave it (`<current-address>`); you log in with that first, then change it to the fixed `<address>` from your plan. To find `<current-address>`, type `hostname -I` on the Jetson's own screen.
 
-1. Make a login key, so you do not type passwords every time. Press Enter at every question. Do this once per laptop.
+1. Make a login key, so you do not type passwords every time. Press Enter at every question. `ssh-keygen` is once per laptop; `ssh-copy-id` is once per Jetson.
 
 ```bash
 ssh-keygen -t ed25519
-ssh-copy-id <user>@<address>
+ssh-copy-id <user>@<current-address>
 ```
 
-2. Save a short name for the Jetson. Add these lines to the file `~/.ssh/config` on the laptop:
+2. Save a short name for the Jetson. Add these lines to the file `~/.ssh/config` on the laptop (for now with the current address):
 
 ```
 Host <name>
-    HostName <address>
+    HostName <current-address>
     User <user>
 ```
 
@@ -77,12 +77,14 @@ Host <name>
 ssh -t <name> "sudo hostnamectl set-hostname <name> && sudo sed -i 's/^127.0.1.1.*/127.0.1.1\t<name>/' /etc/hosts"
 ```
 
-4. Fix its address, so it never changes. First check nobody uses it: `ping -c 2 <address>` must fail. Then, on the Jetson:
+4. Fix its address, so it never changes. First check nobody uses the new one: `ping -c 2 <address>` must fail. Then log in (`ssh <name>`) and, on the Jetson:
 
 ```bash
 sudo nmcli connection modify '<wifi-network>' ipv4.method manual ipv4.addresses <address>/24 ipv4.gateway <router-address> ipv4.dns <router-address>
 sudo systemd-run --on-active=3 nmcli connection up '<wifi-network>'
 ```
+
+The login stops after a few seconds: the Jetson has moved to its new address. On the laptop, change `HostName <current-address>` to `HostName <address>` in `~/.ssh/config`, then log in again with `ssh <name>`.
 
 5. Stop the Wi-Fi from sleeping. On the Jetson:
 
@@ -98,7 +100,14 @@ sudo jetson_clocks
 sudo systemctl enable docker
 ```
 
-**Done when:** `ssh <name> hostname` shows `<name>` without asking for a password, for every Jetson.
+7. `jetson_clocks` stops at a reboot. To run it at every start, send the project's service file from the laptop, in the project folder:
+
+```bash
+scp tools/jetson-clocks.service <name>:/tmp/
+ssh -t <name> 'sudo install -m 644 /tmp/jetson-clocks.service /etc/systemd/system/ && sudo systemctl enable jetson-clocks'
+```
+
+**Done when:** `ssh <name> hostname` shows `<name>` without asking for a password, for every Jetson, and `ssh <name> systemctl is-enabled jetson-clocks` shows `enabled`.
 
 ## Step 2: Put the files on each Jetson
 
@@ -106,7 +115,14 @@ sudo systemctl enable docker
 
 **Do this:**
 
-1. Get the program from the Git. It is made with the project's release tool and is called `vision-pipeline`, version `0.9.4`.
+1. Make the program (once, on one Jetson; the boss is fine). It is built from the Git by the project's release tool, [tools/release.sh](../tools/release.sh), and is called `local/vision-pipeline:<version>`. The version comes from the line `VERSION=` in `docker/.env` (now `0.9.4`).
+
+```bash
+git clone <git-address> ~/vision-pipeline     # if the project is not there yet
+cd ~/vision-pipeline && tools/release.sh
+```
+
+It runs every test first and stops if one fails. It also stops if that version was already made: then the program is already on the Jetson that made it (`docker image ls local/vision-pipeline` shows it), or, for a changed program, raise `VERSION` in `docker/.env`, save it in Git and run it again. Use the Jetson where you made it in step 3.
 2. Copy the AI model files to every worker, and to the boss if it is a spare. They are not in Git (too big). Download `trt-10.3.0.26.tar.gz` and `trt-10.3.0.26.sha256` from the team's Drive folder `vision-models` to the laptop, then send and unpack them on each Jetson. These files only work on Jetsons with the same system version as in step 0.
 
 ```bash
@@ -133,13 +149,21 @@ ls /var/lib/vision/models/trt-10.3.0.26
 ssh -t <boss> 'sudo docker run -d --name registry --restart=always -p 5000:5000 -v /var/lib/registry:/var/lib/registry registry:2.8.3'
 ```
 
-2. On the Jetson where you made the program, allow it to send to the store. Add this one line to its Docker settings file `/etc/docker/daemon.json`, keeping everything else in it:
+2. On the Jetson where you made the program, allow it to send to the store, in its Docker settings file `/etc/docker/daemon.json` (`sudo nano /etc/docker/daemon.json`):
+
+- The file already has settings in it (usual on a Jetson): add this line right after the first `{`, keeping everything else. The comma at the end is needed.
 
 ```
 "insecure-registries": ["<boss-address>:5000"],
 ```
 
-Then run `sudo systemctl reload docker`. (Use `reload`, never `restart`: restart stops live cameras.)
+- The file is empty or missing: write the whole file as this (no comma):
+
+```
+{ "insecure-registries": ["<boss-address>:5000"] }
+```
+
+Check the file: `sudo python3 -m json.tool /etc/docker/daemon.json` must print it back with no error. Then run `sudo systemctl reload docker`. (Use `reload`, never `restart`: restart stops live cameras.)
 
 3. Put the program into the store, from that Jetson:
 
@@ -168,7 +192,7 @@ curl -s http://<boss-address>:5000/v2/vision-pipeline/tags/list
 git clone <git-address> ~/vision-pipeline
 ```
 
-2. Get the hub's settings file `hub/.env` from the team lead and put it in `~/vision-pipeline/hub/`. It holds a password, so it is never in Git. Set its address line, then lock the file:
+2. Get the hub's settings file `hub/.env` from the team lead and put it in `~/vision-pipeline/hub/`. It holds a password, so it is never in Git. (Starting a brand-new hub with no old data? Make it from the template instead: `cp hub/.env.example hub/.env`, then fill in the lines it marks as required.) Set its address line, then lock the file:
 
 ```bash
 grep HUB_PUBLIC_URL ~/vision-pipeline/hub/.env     # must show http://<boss-address>:8100
@@ -181,16 +205,19 @@ chmod 600 ~/vision-pipeline/hub/.env
 cd ~/vision-pipeline/hub && docker compose up -d --build
 ```
 
-4. Start the test helpers (stand-ins for the big AI checker):
+4. Start the test helpers (stand-ins for the big AI checker). The first line copies the service file into place with your own user name in it:
 
 ```bash
+sed "s/VP_USER/$USER/g" ~/vision-pipeline/deploy/systemd/vp-standin-vlm@.service | sudo tee /etc/systemd/system/vp-standin-vlm@.service >/dev/null
+sudo systemctl daemon-reload
 sudo systemctl enable --now vp-standin-vlm@8001 vp-standin-vlm@8002
 ```
 
-5. Turn on the nightly backup:
+5. Turn on the nightly backup. Make the folder, make a first backup, test that it restores, then set it to run every night at 03:15:
 
 ```bash
 sudo install -d -o $USER -g $USER /var/lib/vision-hub/backups
+~/vision-pipeline/tools/hub_backup.sh
 ~/vision-pipeline/tools/hub_backup.sh --restore-test
 (crontab -l 2>/dev/null; echo "15 3 * * * $HOME/vision-pipeline/tools/hub_backup.sh >> /var/lib/vision-hub/backups/backup.log 2>&1") | crontab -
 ```
@@ -200,7 +227,8 @@ Moving an old hub that already has alerts? Back it up and restore it on the new 
 **Done when:**
 
 - `curl http://<boss-address>:8100/health` shows `"status":"ok"`.
-- The backup test says `restore test passed`.
+- `systemctl is-active vp-standin-vlm@8001 vp-standin-vlm@8002` shows `active` twice.
+- The first backup ends with a line saying `ok`, and the backup test says `restore test passed`.
 
 ## Step 5: Join the Jetsons into one team
 
@@ -254,13 +282,23 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.2+k3s1 INSTALL_K3S_EXEC
 
 The word `agent` at the end matters. Without it, the worker tries to become a second boss.
 
-5. Let the laptop and the boss give orders. Copy the access file to `~/.kube/config` on each. On the boss, also run:
+5. Let the boss and the laptop give orders. K3s keeps its access file at `/etc/rancher/k3s/k3s.yaml` on the boss. It works like a master key: keep it only in `~/.kube/config`, never in chat or Git.
+
+On the **boss**:
 
 ```bash
+mkdir -p ~/.kube && sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config && chmod 600 ~/.kube/config
 echo 'export KUBECONFIG=$HOME/.kube/config' >> ~/.bashrc
 ```
 
-**Done when:** this shows every Jetson as `Ready`, each with its correct address:
+On the **laptop**, first install `kubectl` (see https://kubernetes.io/docs/tasks/tools/), then copy the file and point it at the boss instead of `127.0.0.1`:
+
+```bash
+mkdir -p ~/.kube && scp <boss>:.kube/config ~/.kube/config && chmod 600 ~/.kube/config
+sed -i 's/127.0.0.1/<boss-address>/' ~/.kube/config
+```
+
+**Done when:** this shows every Jetson as `Ready`, each with its correct address, on the boss and on the laptop:
 
 ```bash
 kubectl get nodes -o wide
@@ -280,7 +318,21 @@ read -rsp "Camera address: " U; echo; timeout 30 gst-launch-1.0 -q rtspsrc locat
 
 `result: 0` means it works. `Unauthorized` means the user name or password is wrong.
 
-2. Copy `hub/configs/pilot-01.yaml` to `hub/configs/<program>.yaml`. Change the program name and the cameras: at most 8, each with a name no other program uses, and each address written in full.
+2. Copy `hub/configs/pilot-01.yaml` to `hub/configs/<program>.yaml`. Then change **every** line below. Anything not listed stays as it is.
+
+| Line in the file | Change it to |
+| --- | --- |
+| `node_id: pilot-01` | `node_id: <program>` (exactly the program name) |
+| `cameras:` → each `- id:` | Your cameras: at most 8, each with a name no other program uses |
+| `cameras:` → each `uri:` | That camera's full address (`rtsp://...`) |
+| `cameras:` → each `use_cases:` | What to watch on that camera, or `{}` for nothing |
+| `models:` → each `cameras:` list | Only your camera names (a name that is not in your `cameras:` fails the check) |
+| `rules:` → each `- camera:` | Only your camera names, and an `instance:` name for the place |
+| `vlm:` → `url:` | `http://<boss-address>:8001/v1` |
+| `vlm:` → `backup_url:` | `http://<boss-address>:8002/v1` |
+| `hub:` → `url:` | `http://<boss-address>:8100` |
+
+The copy still says `192.168.0.117` in the `vlm:` and `hub:` lines. That is the old boss. If you leave it, the program sends its alerts to the wrong machine.
 3. Check the file:
 
 ```bash
@@ -358,7 +410,7 @@ Work only from the **laptop**. Never unplug the boss: it has no spare.
 1. Open the live screen. All boxes must say **UP**.
 2. Pull the **power cable** of one worker. Write down the time.
 3. Wait about **3 minutes**. Its box turns **DOWN** (red). Its cameras are now watched by its partner.
-4. Someone stands in front of one of its cameras without a helmet for 10 seconds. A new alert appears, from the **partner**.
+4. Someone stands in front of one of its cameras without a helmet for 10 seconds. Use a camera that has the helmet rule: in that worker's settings file (`hub/configs/<program>.yaml`), it is listed under the rule `Helmet Compliance`. Other cameras give no helmet alert. A new alert appears, from the **partner**.
 5. Plug the worker back in. Wait a few minutes. Its box turns **UP** again and it takes its cameras back by itself.
 
 **Done when:** every pair passed. Take a screenshot before, during and after.

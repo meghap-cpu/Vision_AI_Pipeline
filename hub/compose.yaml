@@ -64,6 +64,7 @@ services:
       HUB_DISK_WARN_GB: ${HUB_DISK_WARN_GB:-2}         # hub's own disk alert under this much free; 0 = off
       KAFKA_HEALTH_TOPIC: ${KAFKA_HEALTH_TOPIC:-vision.health}
       HEALTH_EVERY_S: ${HEALTH_EVERY_S:-60}           # how often each node's health goes to Kafka
+      DEMO_CAMERA: ${DEMO_CAMERA:-realcam}             # the camera the /demo page follows
       # every variable the code reads must be listed here (tests/test_hub_compose.py checks it)
     volumes:
       - evidence:/data/evidence
