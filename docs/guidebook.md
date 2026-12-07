@@ -310,6 +310,17 @@ kubectl get nodes -o wide
 
 **Do this**, for each worker, on the laptop in the project folder:
 
+0. **Only for a test bench without real cameras:** start 16 fake cameras on the worker. Never do this on a production worker. The worker needs `ffmpeg`, the `mediamtx` program in `~/mediamtx`, and the test video `~/Videos/vision-pipeline/test_clip.mp4` (ask the team lead). Then, on the worker:
+
+```bash
+git clone <git-address> ~/vision-pipeline     # if the project is not there yet
+sed "s/VP_USER/$USER/g" ~/vision-pipeline/deploy/systemd/vp-test-cameras.service | sudo tee /etc/systemd/system/vp-test-cameras.service >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl enable --now vp-test-cameras
+```
+
+The fake cameras are `rtsp://127.0.0.1:8554/cam0` to `cam15`. Check them in point 1 like real ones.
+
 1. Check each camera answers. On the worker, paste the full camera address when asked (it stays hidden), as one line, no quote marks:
 
 ```bash
@@ -463,7 +474,7 @@ Changed a machine by hand? Put the change in Git or in this guide the same day.
 
 1. **Look before you type.** The start of the line shows which computer you are on.
 2. **One command box at a time.** Never paste a whole page at once.
-3. **Passwords stay secret.** Never in chat, files or Git. Type them only when the screen asks.
+3. **Passwords stay secret.** Jetson passwords and join keys never go in Git or chat. Type them only when the screen asks. Camera passwords may stay in the camera settings files (`hub/configs/`) for now, but only for a view-only camera user.
 4. **Never edit live files directly.** Change the copy in Git, check it, then send it.
 5. **Check before you change.** Every settings file must pass its check first (step 6, point 3).
 6. **All Jetsons the same.** Same model, same system version.
