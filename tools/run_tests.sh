@@ -3,6 +3,7 @@
 # container against the scratch database vision_test (never the live one). One line per file; full output of each
 # in the log folder. Exit code 1 if anything failed, so it can gate a deploy.
 #   tools/run_tests.sh          node tests (~1 min, no GPU, no cameras needed)
+#   PY=.venv/bin/python tools/run_tests.sh   the same with another Python (a PC without the Jetson's packages)
 #   tools/run_tests.sh --hub    node tests + hub tests (needs the hub's postgres running)
 cd "$(dirname "$0")/.." || exit 1
 LOG=/tmp/tests_$(date +%Y%m%d_%H%M%S); mkdir -p "$LOG"
@@ -23,7 +24,7 @@ echo "=== node tests (logs in $LOG)"
 for f in tests/test_*.py; do
   name=$(basename "$f" .py)
   if ! grep -q '__name__ == "__main__"' "$f"; then echo "  FAIL  $name: no __main__, would run nothing"; failed+=("$name"); continue; fi
-  check "$name" /usr/bin/python3 -m "tests.$name"
+  check "$name" "${PY:-/usr/bin/python3}" -m "tests.$name"
 done
 
 if [ "$1" = "--hub" ]; then
