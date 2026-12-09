@@ -7,8 +7,8 @@ Expected: unattended_object (~35 s), object_removed (~45 s), and nothing for the
 the still person or the stopped car."""
 import numpy as np
 
-from vp.plugin import Frame, Obj
-from vp.plugins.housekeeping import HousekeepingPlugin
+from node.plugin import Frame, Obj
+from node.plugins.housekeeping import HousekeepingPlugin
 
 FPS, H, W = 5, 160, 320
 STILL_PERSON = Obj(1, 0, 0.9, (0.11, 0.36, 0.20, 0.82))  # stands still all along, far from the bag
@@ -96,7 +96,7 @@ def test_names_and_limit():
 
 
 def test_stats():
-    from vp.worker import _plugin_stats
+    from node.worker import _plugin_stats
     p = HousekeepingPlugin("c", {})
     play(p, 10, lambda t: [(90, 120, 150, 180)] if t >= 6 else [])
     s = p.stats()
@@ -110,7 +110,7 @@ def test_stats():
         def stats(self): raise RuntimeError("bad")
     total = _plugin_stats([Cam(p), Cam(p), Cam(Broken()), Cam(type("NoStats", (), {"stats": lambda self: None})())])
     assert total["objects"] == 2 and total["stats_errors"] == 1, total
-    from vp.plugins import REGISTRY
+    from node.plugins import REGISTRY
     for name, cls in REGISTRY.items():  # no plugin may hide stats() behind an attribute of the same name
         try:
             plugin = cls("c", {"zones": [[[0, 0], [1, 0], [1, 1], [0, 1]]]})

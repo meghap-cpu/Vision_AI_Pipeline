@@ -4,9 +4,9 @@ C: N fire checks at the same time, for each N given (capacity; default 4), e.g. 
 import glob, os, statistics, sys, time
 import cv2
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from vp.plugins.fire_smoke import PROMPT as FIRE_PROMPT
-from vp.plugins.worker_at_height import PPE_PROMPT
-from vp.vlm import VLMClient
+from node.plugins.fire_smoke import PROMPT as FIRE_PROMPT
+from node.plugins.worker_at_height import PPE_PROMPT
+from node.vlm import VLMClient
 
 url, model = sys.argv[1], sys.argv[2]
 cap, frames = cv2.VideoCapture(os.path.expanduser("~/Videos/vision-pipeline/test_clip.mp4")), []

@@ -2,7 +2,7 @@
 # M1 soak test: 10 minutes, cam5 dropped at minute 3 and restored at minute 5, memory every minute.
 cd ~/vision-pipeline
 rm -rf data soak.log; tools/bench/start_test_cameras.sh 16
-python3 -u -m vp.main config/node.yaml > soak.log 2>&1 &
+python3 -u -m node.main config/node.yaml > soak.log 2>&1 &
 PID=$!
 for m in $(seq 1 10); do
   sleep 60

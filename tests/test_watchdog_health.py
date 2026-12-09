@@ -1,7 +1,7 @@
 """Camera watchdog (start-up grace, steady-video rule) and health report (one failing value). Run:
 python3 -m tests.test_watchdog_health"""
-from vp.health import HealthReporter
-from vp.watchdog import CameraWatchdog, SlowCameras
+from node.monitoring.health import HealthReporter
+from node.monitoring.watchdog import CameraWatchdog, SlowCameras
 
 
 class Box:

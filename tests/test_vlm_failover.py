@@ -3,7 +3,7 @@ import http.server, json, threading, time
 
 import numpy as np
 
-from vp.vlm import VLMClient
+from node.vlm import VLMClient
 
 
 class PretendVLM:

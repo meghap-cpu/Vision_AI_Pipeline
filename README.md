@@ -32,7 +32,7 @@ and raises an **alert with a photo** within a few seconds when it sees something
                                                (is that fire? is the harness on?)
 ```
 
-- **Camera computer** (also called the *node*; code in `vp/`). It is a small AI computer called a **Jetson**. It
+- **Camera computer** (also called the *node*; code in `node/`). It is a small AI computer called a **Jetson**. It
   watches the cameras, spots problems and sends alerts. It only runs on a Jetson, because it needs NVIDIA's
   video-AI software.
 - **Second-opinion AI** (also called the *VLM*). It is a bigger AI that looks at a photo and answers a question
@@ -51,16 +51,24 @@ settings are files in `hub/configs/`, one per camera computer.
 
 | Folder | What is in it |
 | --- | --- |
-| `vp/` | The camera computer's program. `main.py` starts it. |
-| `vp/plugins/` | One file for each thing it looks for (`ppe.py`, `man_down.py`, `spill.py`, …) |
+| `node/` | The camera computer's program. `main.py` starts it; `worker.py` runs the plugins; `vlm.py` asks the second-opinion AI. |
+| `node/video/` | Reads the cameras, runs the AI models on each frame, and sends what they find to the right plugin |
+| `node/plugins/` | One file for each thing it looks for (`ppe.py`, `man_down.py`, `spill.py`, …) |
+| `node/delivery/` | Keeps every alert safe on disk until the hub has it, then sends it (with its photo) |
+| `node/monitoring/` | Checks the program is healthy: dead cameras, frozen loops, memory, health reports to the hub |
+| `node/settings/` | Reads the settings from the hub: which cameras, which rules, when each one is active |
 | `hub/` | The hub: its program (`app/`), its tests and its settings (`.env`) |
 | `hub/configs/` | The settings for each camera computer (`pilot-01.yaml`, …) |
 | `tests/` | Tests for the camera computer's program. They run on any PC, with no cameras or GPU. |
 | `tools/` | Helper scripts: run tests, set up a Jetson, back up the hub |
 | `tools/bench/` | The test bench: fake cameras and the stand-in AI |
+| `tools/lab/` | Tuning helpers: record what the AI sees in a video, replay it through one plugin |
 | `config/` | Settings for the AI models |
-| `docker/` | Recipe for packaging the camera computer's program (Docker image) |
-| `docs/` | More guides (`guidebook.md` sets up a full multi-Jetson site) |
+| `parsers/` | Small C++ helpers that read the AI models' output |
+| `deploy/docker/` | Recipe for packaging the camera computer's program (Docker image), and its version (`.env`) |
+| `deploy/k8s/` | Start files for Kubernetes (running many Jetsons from one place) |
+| `deploy/systemd/` | Services that start things when a Jetson boots (fake cameras, stand-in AI, full-speed clocks) |
+| `docs/` | `guidebook.md`: setting up a full site with several Jetsons |
 
 ---
 
@@ -304,13 +312,13 @@ Do these one at a time. Each one proves the system copes with a real problem.
 | **Missing harness** | `echo '{"harness": false, "helmet": true, "vest": true, "harness_confidence": "high", "helmet_confidence": "high", "vest_confidence": "high"}' > /tmp/standin_vlm.json` | A **critical** worker_at_height incident on cam13 when someone is in the zone. Undo: `rm /tmp/standin_vlm.json` |
 | **Camera breaks** | `pkill -f '8554/cam3$'` | Within about 30 seconds, a **camera_offline** alert for cam03. Restart it with `tools/bench/start_test_cameras.sh 16`, and it reports **camera_online**. |
 | **Hub goes down, nothing lost** | `cd hub && docker compose stop api-dashboard`, wait 2 minutes, then `docker compose start api-dashboard` | No alerts are lost. The camera computer kept them and sends them all once the hub is back. Incidents from those 2 minutes appear. |
-| **Camera computer dies** | `docker compose -f docker/compose.node.yaml stop` | After about 2 minutes, `/demo` shows it **DOWN** and a **node_down** incident appears. Start it again with `docker compose -f docker/compose.node.yaml up -d` (**always** restart it: a stopped one stays stopped, even after a reboot). |
+| **Camera computer dies** | `docker compose -f deploy/docker/compose.node.yaml stop` | After about 2 minutes, `/demo` shows it **DOWN** and a **node_down** incident appears. Start it again with `docker compose -f deploy/docker/compose.node.yaml up -d` (**always** restart it: a stopped one stays stopped, even after a reboot). |
 | **Change a setting live** | In `hub/configs/test-01.yaml`, change `min_people: 3` (cam03) to `min_people: 1` and save | The camera computer picks up the new settings and restarts by itself within a minute (`docker logs -f docker-vision-node-1`). A setting with a mistake is **refused** and the old ones stay. |
 
 When you are done, turn the test bench off:
 
 ```bash
-docker compose -f docker/compose.node.yaml down
+docker compose -f deploy/docker/compose.node.yaml down
 sudo systemctl disable --now vp-test-cameras vp-standin-vlm@8001 vp-standin-vlm@8002
 (cd hub && docker compose stop)
 ```
@@ -340,7 +348,7 @@ Still stuck? Write down what you ran and the last 20 lines of output, then ask.
 | Node | A camera computer (`pilot-01`, `test-01`, …) |
 | Hub | The central computer that collects alerts |
 | Incident | A group of alerts about one situation, from start to end (for example 3 alerts about one person at height) |
-| Use case / plugin | One thing the system looks for (helmet, fire, …). One file each in `vp/plugins/`. |
+| Use case / plugin | One thing the system looks for (helmet, fire, …). One file each in `node/plugins/`. |
 | VLM | The "second opinion" AI that answers questions about a photo |
 | Stand-in | A fake version of something, for testing (fake cameras, fake AI) |
 | Kafka | The message queue the hub uses to pass alerts to CampNeuron |
@@ -351,11 +359,7 @@ Still stuck? Write down what you ran and the last 20 lines of output, then ask.
 
 ## 7. Where to read more
 
-- [HANDOFF.md](HANDOFF.md): how it runs today, what was measured, what is next (technical)
-- [ROADMAP.txt](ROADMAP.txt): progress and to-dos
 - [docs/guidebook.md](docs/guidebook.md): setting up a real site with several Jetsons
-- [docs/exit_codes.md](docs/exit_codes.md), [docs/kafka_contract_changes.md](docs/kafka_contract_changes.md):
-  details for developers
 
 ---
 
@@ -368,28 +372,28 @@ Test videos on the pilot: `~/Videos/vision-pipeline/`.
 
 Every K3s setting follows from these (handbook, Kubernetes 9). Decided 26 Nov, before any manifest.
 
-| Question | Node (`vp/`, one per jetson) | Hub (api-dashboard + Postgres) |
+| Question | Node (`node/`, one per jetson) | Hub (api-dashboard + Postgres) |
 |---|---|---|
 | 1. Can two copies run at once? | **No.** Both would read the same cameras, send every alert twice and share one outbox. → `Recreate`, 1 replica | **No.** Its background jobs (node monitor, retention, Kafka publisher) would run twice. → `Recreate`, 1 replica each |
 | 2. Must it run on a specific machine? | **Yes.** Its cameras, its engines (built for that GPU and TensorRT) and its outbox are on that jetson. → `nodeSelector` on the hostname, one Deployment per jetson. Failover is the hub's job (node_down → another jetson takes the cameras), never K3s moving the pod | **Yes**, for Postgres: its data is on one disk. → `nodeSelector` on the hub machine |
 | 3. What does it write, and must it survive? | `/app/data` (outbox, photos, settings copies): **must survive** → `hostPath` `/var/lib/vision/data`, `type: Directory` (fails if missing instead of creating an empty one). Engines: `hostPath` `/var/lib/vision/models/trt-<TRT>`, read-only. Heartbeat: `emptyDir` `medium: Memory` on `/dev/shm` (also replaces `shm_size: 1gb`) | Postgres data: **must survive** → `hostPath` (or local PV), plus a nightly backup kept off the machine. Evidence photos: must survive → `hostPath`. Kafka: test only (CampNeuron's Kafka later) |
 | 4. What settings and secrets does it need? | `bootstrap.yaml` (who this jetson is) → ConfigMap per jetson. All other settings come from the hub over HTTP, not from K3s. Secrets: none yet (hub auth/TLS later → Secret) | Node settings (`hub/configs/*.yaml`) → ConfigMap (until CampNeuron sends them). `POSTGRES_PASSWORD` → Secret, never in Git |
 | 5. Does it receive requests? | **No**: it only sends (hub, VLM, cameras are pulled). → no Service. `hostNetwork: true` as today, so cameras and hub are reached exactly as from the host | **Yes**: nodes post events and health to :8100. → Service (NodePort 8100, or hostNetwork), readiness on `/health`. Postgres: internal Service only |
-| 6. How do we know it's alive; how long to start? | Liveness: `python3 -m vp.heartbeat` (heartbeat under 60 s old), every 30 s, 3 failures. Start-up: engines load in ~1–3 min → startup probe with the same command, up to 10 min. Exit 3 (new settings) counts as a crash in K3s: apply settings without exiting first (docs/exit_codes.md) | Liveness and readiness: `GET /health` (checks the database), start-up ~60 s |
+| 6. How do we know it's alive; how long to start? | Liveness: `python3 -m node.monitoring.heartbeat` (heartbeat under 60 s old), every 30 s, 3 failures. Start-up: engines load in ~1–3 min → startup probe with the same command, up to 10 min. Exit 3 (new settings) counts as a crash in K3s: apply settings without exiting first | Liveness and readiness: `GET /health` (checks the database), start-up ~60 s |
 
 Also needed for the node: the NVIDIA runtime class (GPU), a stop grace of 60 s (`terminationGracePeriodSeconds`), resource requests, and an SSD first (K3s keeps its own copy of the 5.4 GB image and starts deleting images above ~85% disk; the pilot is at 81%).
 
 ### Releasing node code
 
-Raise `VERSION` in `docker/.env`, commit, then `tools/release.sh --deploy`. It refuses uncommitted code, a version
+Raise `VERSION` in `deploy/docker/.env`, commit, then `tools/release.sh --deploy`. It refuses uncommitted code, a version
 already released and any failing test (host, then inside the image's test stage); it tags the commit `node-v<VERSION>`.
-Rollback: set the previous `VERSION` in `docker/.env` and `docker compose -f docker/compose.node.yaml up -d`.
+Rollback: set the previous `VERSION` in `deploy/docker/.env` and `docker compose -f deploy/docker/compose.node.yaml up -d`.
 
 ### Quick start
 
 ```bash
 tools/run_tests.sh                                            # node tests (~1 min)
 (cd hub && docker compose up -d)                              # hub first
-GIT_COMMIT=$(git describe --always --dirty) docker compose -f docker/compose.node.yaml up -d --build
+GIT_COMMIT=$(git describe --always --dirty) docker compose -f deploy/docker/compose.node.yaml up -d --build
 tools/install_node.sh --check --container                     # what a new jetson still needs
 ```

@@ -2,7 +2,7 @@
 jump must not, and the HEALTHCHECK command must tell fresh from old or missing. Run: python3 -m tests.test_heartbeat"""
 import os, tempfile, threading, time
 
-from vp import heartbeat as hb
+from node.monitoring import heartbeat as hb
 
 
 class Clock:

@@ -1,8 +1,8 @@
 """disk_low opens once and closes with disk_ok, with a 0.5 GB margin. Run: python3 -m tests.test_disk_low"""
 import collections, os, tempfile
 
-import vp.retention as retention
-from vp.outbox import Outbox
+import node.delivery.retention as retention
+from node.delivery.outbox import Outbox
 
 GB = 1e9
 

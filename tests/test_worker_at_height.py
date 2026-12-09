@@ -3,8 +3,8 @@ from concurrent.futures import Future
 
 import numpy as np
 
-from vp.plugin import Frame, Obj
-from vp.plugins.worker_at_height import WorkerAtHeightPlugin, parse_ppe
+from node.plugin import Frame, Obj
+from node.plugins.worker_at_height import WorkerAtHeightPlugin, parse_ppe
 
 OK = {"harness": True, "helmet": True, "vest": True}
 NO_VEST = {"harness": True, "helmet": True, "vest": False}
@@ -114,7 +114,7 @@ def test_unreadable_answer_waits_before_asking_again():
 
 def test_no_zone_is_a_settings_error():
     import queue
-    from vp import worker
+    from node import worker
     try:
         WorkerAtHeightPlugin("c", {"zones": []})
         raise AssertionError("no zone must be refused")

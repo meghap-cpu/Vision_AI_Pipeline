@@ -4,10 +4,10 @@ import http.server, json, threading, time
 
 import numpy as np
 
-from vp import vlm
-from vp.plugin import Frame, Obj
-from vp.plugins.fire_smoke import FireSmokePlugin
-from vp.plugins.worker_at_height import WorkerAtHeightPlugin
+from node import vlm
+from node.plugin import Frame, Obj
+from node.plugins.fire_smoke import FireSmokePlugin
+from node.plugins.worker_at_height import WorkerAtHeightPlugin
 
 IMG = np.zeros((8, 8, 3), np.uint8)
 
@@ -162,7 +162,7 @@ def test_plugins_ask_again_when_busy():
 
 def test_worker_sends_stats():
     import queue
-    from vp import worker
+    from node import worker
     worker.STATS_EVERY_S, frames, events = 0.0, queue.Queue(), queue.Queue()
     frames.put(Frame("cam1", 0, 0.0, []))
     frames.put(None)  # the worker stops after one frame

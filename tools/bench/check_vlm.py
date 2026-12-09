@@ -3,7 +3,7 @@ Usage: python3 tools/bench/check_vlm.py URL MODEL [CLIP]"""
 import os, sys
 import cv2
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from vp.vlm import VLMClient
+from node.vlm import VLMClient
 
 url, model = sys.argv[1], sys.argv[2]
 clip = sys.argv[3] if len(sys.argv) > 3 else os.path.expanduser("~/Videos/vision-pipeline/test_clip.mp4")

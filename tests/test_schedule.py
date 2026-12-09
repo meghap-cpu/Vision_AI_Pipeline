@@ -2,9 +2,9 @@
 import queue
 from datetime import datetime
 
-from vp.plugin import Frame, Obj
-from vp.schedule import Schedule
-from vp import worker
+from node.plugin import Frame, Obj
+from node.settings.schedule import Schedule
+from node import worker
 
 
 def ts(y, mo, d, h, mi, s=0):

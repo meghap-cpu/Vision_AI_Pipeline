@@ -2,8 +2,8 @@
 CampNeuron) can tell which jetson runs what after a rollout. Run: python3 -m tests.test_version"""
 import os, subprocess, tempfile
 
-from vp import version
-from vp.health import HealthReporter
+from node.monitoring import version
+from node.monitoring.health import HealthReporter
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
