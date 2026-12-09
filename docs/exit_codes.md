@@ -8,11 +8,11 @@ When `python3 -m node.main` ends, its exit code tells the supervisor (Docker, sy
 | **1** | Something broke; restart it: | | |
 | | • pipeline error (not a single camera: a camera error only logs) | `on_message` in `node/main.py` | `pipeline error at …` then `exiting with code 1 …` |
 | | • end of stream (every source ended) | `on_message` | `pipeline ended (end of stream)` |
-| | • main loop frozen 60 s (watchdog; workers are killed first) | `frozen()` in `node/main.py`, `node/heartbeat.py` | `watchdog: main loop silent for N s …` |
-| | • no bootstrap file (mount missing, or an empty folder) | `load_node` in `node/remote_config.py` | `no bootstrap file at …` |
+| | • main loop frozen 60 s (watchdog; workers are killed first) | `frozen()` in `node/main.py`, `node/monitoring/heartbeat.py` | `watchdog: main loop silent for N s …` |
+| | • no bootstrap file (mount missing, or an empty folder) | `load_node` in `node/config/remote_config.py` | `no bootstrap file at …` |
 | | • no settings: hub unreachable, no local copy, none in the bootstrap | `load_node` | `RuntimeError: no settings: …` |
 | | • any uncaught Python error | anywhere | a traceback |
-| **3** | Planned restart, nothing is wrong: | `RESTART_CODE` in `node/remote_config.py` | |
+| **3** | Planned restart, nothing is wrong: | `RESTART_CODE` in `node/config/remote_config.py` | |
 | | • new valid settings at the hub | `settings_changed` in `node/main.py` | `settings changed at the hub: restarting to apply them` |
 | | • memory guard: main process over `retention.max_memory_gb` | `node/main.py` | `memory guard: main process at N MB …` |
 | **137** | Killed (SIGKILL = 128 + 9): Docker after the 60 s stop grace, or the kernel's OOM killer. Not set by the node. | | none; for OOM: `dmesg \| grep -i oom` |
@@ -33,7 +33,7 @@ Docker's HEALTHCHECK never restarts anything: it only marks the container `unhea
 
 ## The health check command
 
-`python3 -m node.heartbeat` exits **0** if the main loop wrote its heartbeat (`/dev/shm/vp-heartbeat`) under 60 s ago, and **1** if the heartbeat is older or missing. Docker marks the container unhealthy after 3 failures 30 s apart, so about 150 s after the freeze (5 min start-up grace).
+`python3 -m node.monitoring.heartbeat` exits **0** if the main loop wrote its heartbeat (`/dev/shm/vp-heartbeat`) under 60 s ago, and **1** if the heartbeat is older or missing. Docker marks the container unhealthy after 3 failures 30 s apart, so about 150 s after the freeze (5 min start-up grace).
 
 ## Finding the last exit code
 

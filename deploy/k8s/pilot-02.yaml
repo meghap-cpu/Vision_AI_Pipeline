@@ -51,12 +51,12 @@ spec:
             - { name: bootstrap, mountPath: /app/config/bootstrap.yaml, subPath: bootstrap.yaml, readOnly: true }
             - { name: shm,       mountPath: /dev/shm }
           startupProbe:
-            exec: { command: ["python3", "-m", "node.heartbeat"] }
+            exec: { command: ["python3", "-m", "node.monitoring.heartbeat"] }
             periodSeconds: 10
             timeoutSeconds: 10
             failureThreshold: 30
           livenessProbe:
-            exec: { command: ["python3", "-m", "node.heartbeat"] }
+            exec: { command: ["python3", "-m", "node.monitoring.heartbeat"] }
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 3

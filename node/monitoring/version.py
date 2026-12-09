@@ -6,7 +6,7 @@ jetson runs what, e.g. halfway through a rollout.
 import os
 import subprocess
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # node/monitoring/ -> project folder
 
 
 def info(env=os.environ, repo=REPO):

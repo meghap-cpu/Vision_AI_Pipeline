@@ -2,7 +2,7 @@
 import os, tempfile
 from types import SimpleNamespace
 
-from node.pipeline_config import _preprocess_config, engine_file, missing_engines
+from node.video.pipeline_config import _preprocess_config, engine_file, missing_engines
 
 
 def run():

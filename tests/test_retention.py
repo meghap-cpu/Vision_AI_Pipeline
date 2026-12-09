@@ -1,8 +1,8 @@
 """Storage housekeeping on made-up outbox data. Run: python3 -m tests.test_retention"""
 import os, tempfile, time
 
-from node.outbox import Outbox
-from node.retention import Retention
+from node.delivery.outbox import Outbox
+from node.delivery.retention import Retention
 
 DAY = 86400
 

@@ -1,5 +1,5 @@
-"""Keeping the node's loops alive (node/supervisor.py). Run: python3 -m tests.test_supervisor"""
-from node.supervisor import ErrorCounter, RestartPolicy
+"""Keeping the node's loops alive (node/monitoring/supervisor.py). Run: python3 -m tests.test_supervisor"""
+from node.monitoring.supervisor import ErrorCounter, RestartPolicy
 
 
 def test_errors_never_escape():

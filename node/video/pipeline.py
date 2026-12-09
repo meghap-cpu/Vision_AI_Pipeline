@@ -1,6 +1,6 @@
 """Builds the DeepStream trunk from a node's settings (the parts that need no DeepStream are in
 pipeline_config.py)."""
-from node.pipeline_config import _preprocess_config
+from node.video.pipeline_config import _preprocess_config
 
 import gi
 gi.require_version("Gst", "1.0")

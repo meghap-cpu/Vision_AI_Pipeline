@@ -15,7 +15,7 @@ import urllib.request
 
 import yaml
 
-from node.settings import from_dict, load
+from node.config.settings import from_dict, load
 
 RESTART_CODE = 3
 

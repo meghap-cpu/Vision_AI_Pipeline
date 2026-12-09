@@ -9,7 +9,7 @@ services:
     build:
       context: ../..   # the project folder
       dockerfile: deploy/docker/Dockerfile.jetson
-      args:  # shown in every health report (node/version.py)
+      args:  # shown in every health report (node/monitoring/version.py)
         VERSION: ${VERSION}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}  # build with: GIT_COMMIT=$(git describe --always --dirty) docker compose ...
     runtime: nvidia

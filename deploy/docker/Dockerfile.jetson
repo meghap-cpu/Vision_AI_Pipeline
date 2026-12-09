@@ -36,10 +36,10 @@ RUN set -e; for t in tests/test_*.py; do m=$(basename "$t" .py); [ "$m" = test_h
 FROM base AS node
 # Settings come from the hub; bootstrap.yaml (mounted, never in the image: see .dockerignore) says who this jetson is
 # and where the hub is. Without the mount the node stops and says so.
-# Unhealthy when the main loop's heartbeat is over 60 s old (node/heartbeat.py); start-up (engines loading) gets 5 min.
+# Unhealthy when the main loop's heartbeat is over 60 s old (node/monitoring/heartbeat.py); start-up (engines loading) gets 5 min.
 # Docker only marks it; the node's own watchdog does the restart. Kubernetes will use the same command as liveness probe.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 CMD ["python3", "-m", "node.heartbeat"]
-# Which code this is (node/version.py: in every health report). Last, so a new commit rebuilds only this layer.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 CMD ["python3", "-m", "node.monitoring.heartbeat"]
+# Which code this is (node/monitoring/version.py: in every health report). Last, so a new commit rebuilds only this layer.
 # .git is never in the image: the commit comes from the build machine (deploy/docker/compose.node.yaml passes GIT_COMMIT).
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
