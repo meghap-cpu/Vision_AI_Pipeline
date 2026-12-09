@@ -7,7 +7,7 @@ Counts go to the health report, so a camera with no motion shows it is still bei
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event
+from node.plugin import Plugin, event
 
 KERNEL = np.ones((3, 3), np.uint8)
 

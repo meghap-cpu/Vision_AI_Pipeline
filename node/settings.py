@@ -55,8 +55,8 @@ def _zone_problem(z):
 def check(s, check_files=False):
     """Everything that would crash the node or silently do nothing, as a list of plain-English problems.
     check_files: also check that settings files exist (on the jetson; tests skip it)."""
-    from vp.plugins import REGISTRY
-    from vp.schedule import Schedule
+    from node.plugins import REGISTRY
+    from node.schedule import Schedule
     import os
     out, ids = [], {c.id for c in s.cameras}
     for c in s.cameras:
@@ -100,7 +100,7 @@ def check(s, check_files=False):
 
 def from_dict(raw, check_files=False) -> Settings:
     """Settings from a dict; raises ValueError listing every problem (see check)."""
-    from vp.rules import expand
+    from node.rules import expand
     raw = expand(raw)  # CampNeuron's detection_types + rules -> per-camera settings
     cameras = [Camera(**c) for c in raw["cameras"]]
     ids = [c.id for c in cameras]

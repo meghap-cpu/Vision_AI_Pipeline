@@ -9,9 +9,9 @@ import signal
 import time
 import traceback
 
-from vp import vlm
-from vp.plugins import REGISTRY
-from vp.schedule import Schedule
+from node import vlm
+from node.plugins import REGISTRY
+from node.schedule import Schedule
 
 REPORT_EVERY_S = 60.0  # at most one plugin_error per camera per minute
 RESET_AFTER = 10  # errors in a row before the camera's plugin starts fresh

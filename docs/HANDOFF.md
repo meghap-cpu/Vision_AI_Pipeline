@@ -18,16 +18,16 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 ## Environment (pilot)
 
 - JetPack 6.2.1 · L4T R36.4.7 · CUDA 12.6 · TensorRT 10.3 · DeepStream 7.1 · pyds 1.2.0 · system Python 3.10 (`/usr/bin/python3` with `PYTHONDONTWRITEBYTECODE=1`; not conda)
-- Project `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`; `data/`, `models/`, logs, `hub/.env` ignored). **Node data and engines live outside the repo since 26 Nov**: `/var/lib/vision/data` (outbox, photos, settings copies), `/var/lib/vision/models/trt-10.3.0.26` (ONNX + engines), `/var/lib/vision/bootstrap.yaml` (who this jetson is). Image `local/vision-pipeline:<VERSION>`, version and TensorRT folder in `docker/.env`. Build with `GIT_COMMIT=$(git describe --always --dirty) docker compose -f docker/compose.node.yaml up -d --build`: every health report then carries `version` and `commit`. New jetson: `tools/install_node.sh --check --container`, then the same without `--check` (+ `--node-id --hub --onnx --start`)
-- **Node runs as a container**: `docker/compose.node.yaml` (systemd `vision-node` is disabled; `tools/run_node.sh` for dev). Memory flat in the container (+34 MB/day over 66 h; the bare node grew 0.5–1.6 GB/day)
-- Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `~/Videos/vision-pipeline/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`. Unit files: `deploy/systemd/` (test bench), `tools/jetson-clocks.service`
+- Project `~/vision-pipeline` (GitHub `meghap-cpu/Vision_AI_Pipeline`; `data/`, `models/`, logs, `hub/.env` ignored). **Node data and engines live outside the repo since 26 Nov**: `/var/lib/vision/data` (outbox, photos, settings copies), `/var/lib/vision/models/trt-10.3.0.26` (ONNX + engines), `/var/lib/vision/bootstrap.yaml` (who this jetson is). Image `local/vision-pipeline:<VERSION>`, version and TensorRT folder in `deploy/docker/.env`. Build with `GIT_COMMIT=$(git describe --always --dirty) docker compose -f deploy/docker/compose.node.yaml up -d --build`: every health report then carries `version` and `commit`. New jetson: `tools/install_node.sh --check --container`, then the same without `--check` (+ `--node-id --hub --onnx --start`)
+- **Node runs as a container**: `deploy/docker/compose.node.yaml` (systemd `vision-node` is disabled; `tools/run_node.sh` for dev). Memory flat in the container (+34 MB/day over 66 h; the bare node grew 0.5–1.6 GB/day)
+- Services that start at boot (test bench only): `vp-test-cameras` (16 RTSP loops of `~/Videos/vision-pipeline/test_clip.mp4` on :8554), `vp-standin-vlm@8001` / `@8002` (stand-in VLM, 1.7 s, always "compliant"), `jetson-clocks`. Unit files: `deploy/systemd/` (test bench), `deploy/systemd/jetson-clocks.service`
 - Power mode **MAXN** since 23 Nov (`nvpmodel -q` = 0; GPU up to 1300 MHz, was MODE_50W at 816 MHz). The mode survives a reboot. Capacity rows are at 50W unless marked MAXN. Back to 50W: `sudo nvpmodel -m 3`. Watch `hottest` on a hot site
 - Disk: eMMC 57 GB, **~1.3 GB free on 23 Nov** (node `disk_low` fired at 0.69 GB). Everything of ours is capped: node photos 2 GB (`snapshot_max_gb`), node outbox 2 days, hub photos 3 GB (`EVIDENCE_MAX_GB=3`), hub events 30 days (`EVENTS_KEEP_DAYS=30`, pilot only), Kafka 1 day (`retention.ms` on the topic; deletes whole pieces of up to 1 GB). What ate the space: Ubuntu snap updates keeping old versions (now `refresh.retain=2`, old ones removed) and old images from `--build`. 26 Nov: `~/miniforge3`, `~/vision-pipeline.zip` and old trial models removed, **12 GB free**. NVMe SSD still not fitted
 - Times: Jetson host clock is IST (+05:30), the node container's is UTC (+00:00); hub/Kafka times, `vision.health` included, are Dubai (+04:00, `SITE_TZ`)
 
 ## Deploy and test
 
-- Node code: `docker compose -f docker/compose.node.yaml up -d --build` (from the project folder; start the hub first). New version: raise `VERSION` in `docker/.env`. A stopped node stays stopped across reboots (`unless-stopped`): it was off 24-26 Nov unnoticed, so check `docker ps` after any manual stop
+- Node code: `docker compose -f deploy/docker/compose.node.yaml up -d --build` (from the project folder; start the hub first). New version: raise `VERSION` in `deploy/docker/.env`. A stopped node stays stopped across reboots (`unless-stopped`): it was off 24-26 Nov unnoticed, so check `docker ps` after any manual stop
 - Hub code: `cd hub && docker compose up -d --build api-dashboard` (`.env` changes: `docker compose up -d api-dashboard`)
 - **After every build: `docker image prune -f`** (each build leaves the old ~5 GB image behind)
 - Node settings: `hub/configs/pilot-01.yaml`. **Saving it deploys it: the node restarts by itself.** Bad settings are refused with reasons; last known good kept; rollback after 3 failed starts
@@ -35,7 +35,7 @@ AI safety monitoring for camps. CCTV cameras → Jetson edge nodes (detect) → 
 - Postgres: `sg docker -c "docker compose exec -T postgres psql -U vision -d vision -c \"…\""` from `hub/` (more reliable than the Kafka console consumer)
 - Replays without the GPU: `tools/lab/record_poses.py [--ppe]` records boxes/poses from a clip, `tools/lab/replay.py` feeds them to a plugin
 
-## Node (`vp/`)
+## Node (`node/`)
 
 - `main.py` + `pipeline.py`: nvurisrcbin per camera → nvstreammux → YOLO26s → nvtracker (NvSORT) → PPE model (whole frame, helmet + vest, only on listed cameras, `interval` possible) → RTMPose → probe (never raises into DeepStream; leaky queues count overruns) → `router.py` → one worker process per use case (`worker.py`; bad settings stay with their camera, fresh plugin after 10 errors in a row, `plugin_reset`)
 - `settings.py`, `rules.py`, `remote_config.py`: CampNeuron `detection_types` + `rules` → per-camera use cases; settings from the hub, local copy. A rule's severity overrides the plugin's, so **keep "Harness at Height" severity blank**

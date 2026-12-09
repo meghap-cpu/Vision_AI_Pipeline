@@ -1,5 +1,5 @@
-"""The probe's decisions (vp/router.py), without a camera or GPU. Run: python3 -m tests.test_router"""
-from vp.router import CropStore, Router, SnapshotRequests
+"""The probe's decisions (node/router.py), without a camera or GPU. Run: python3 -m tests.test_router"""
+from node.router import CropStore, Router, SnapshotRequests
 
 
 def test_pixels_only_when_due():

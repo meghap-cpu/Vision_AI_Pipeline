@@ -6,7 +6,7 @@ Also changed: the minimum size applies to the box's longer side (someone lying d
 ends with why: recovered (clearly up for recovery_s) or why: lost (not seen for lost_s; the person is then forgotten).
 A new track ID where a person was lost under handover_s ago is that person (the tracker's IDs are guesses, and
 someone kneeling by a fallen worker hides them): their score and alarm carry on, no second alarm."""
-from vp.plugin import Handover, Plugin, event
+from node.plugin import Handover, Plugin, event
 import math
 
 PAIRS = ((5, 6), (11, 12), (13, 14), (15, 16))  # shoulders, hips, knees, ankles (symmetry)

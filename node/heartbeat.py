@@ -4,7 +4,7 @@ sending the last numbers it saw: the node would look fine. So:
 - the main loop calls beat() every few seconds: the time goes to a file in memory (/dev/shm: no disk wear);
 - a watchdog thread checks the last beat: none for max_age_s -> the whole process ends (exit 1), Docker restarts it;
 - Docker's HEALTHCHECK (and later Kubernetes' liveness probe) reads the same file:
-      python3 -m vp.heartbeat      exit 0 if the last beat is fresh, 1 if old or missing.
+      python3 -m node.heartbeat      exit 0 if the last beat is fresh, 1 if old or missing.
 The watchdog arms at the first beat, so a slow start (engines loading) is never a freeze; the HEALTHCHECK's start
 period covers start-up. The watchdog times with time.monotonic: the jetson's clock jumps ~7 min at boot when time
 sync starts, and that must not look like a frozen loop."""

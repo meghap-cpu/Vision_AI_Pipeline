@@ -1,9 +1,9 @@
 """The plugin worker with a misbehaving plugin, run in-process. Run: python3 -m tests.test_worker"""
 import queue
 
-from vp import worker
-from vp.plugin import Frame, Plugin, event
-from vp.plugins import REGISTRY
+from node import worker
+from node.plugin import Frame, Plugin, event
+from node.plugins import REGISTRY
 
 
 class Flaky(Plugin):

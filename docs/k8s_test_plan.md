@@ -8,8 +8,8 @@ On each jetson, which way of running the node is best for ~100 cams on ~7 edge j
 
 | | Setup | Status |
 |---|---|---|
-| A | Bare + systemd (`tools/vision-node.service`) | ran until Day 13, now off |
-| B | One container per jetson, docker compose (`docker/compose.node.yaml`) | **runs the pilot today** |
+| A | Bare + systemd (`deploy/systemd/vision-node.service`) | ran until Day 13, now off |
+| B | One container per jetson, docker compose (`deploy/docker/compose.node.yaml`) | **runs the pilot today** |
 | C | Split containers (video pipeline / rules / delivery) | not built, needs code changes |
 | K | B under Kubernetes (K3s) | not started |
 

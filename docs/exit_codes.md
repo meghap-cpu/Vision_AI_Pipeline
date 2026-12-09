@@ -1,20 +1,20 @@
 # Node exit codes
 
-When `python3 -m vp.main` ends, its exit code tells the supervisor (Docker, systemd, `tools/run_node.sh`, later K3s) what happened, and the supervisor decides whether to restart it. The node never restarts itself; it ends and lets the supervisor do it.
+When `python3 -m node.main` ends, its exit code tells the supervisor (Docker, systemd, `tools/run_node.sh`, later K3s) what happened, and the supervisor decides whether to restart it. The node never restarts itself; it ends and lets the supervisor do it.
 
 | Code | Meaning | Set where | Last log line to look for |
 |---|---|---|---|
-| **0** | Clean stop: SIGINT or SIGTERM (`docker stop`, `systemctl stop`, Ctrl+C). Workers are stopped and the outbox is closed. | `vp/main.py`, end of `main()` | (none: the node just stops) |
+| **0** | Clean stop: SIGINT or SIGTERM (`docker stop`, `systemctl stop`, Ctrl+C). Workers are stopped and the outbox is closed. | `node/main.py`, end of `main()` | (none: the node just stops) |
 | **1** | Something broke; restart it: | | |
-| | • pipeline error (not a single camera: a camera error only logs) | `on_message` in `vp/main.py` | `pipeline error at …` then `exiting with code 1 …` |
+| | • pipeline error (not a single camera: a camera error only logs) | `on_message` in `node/main.py` | `pipeline error at …` then `exiting with code 1 …` |
 | | • end of stream (every source ended) | `on_message` | `pipeline ended (end of stream)` |
-| | • main loop frozen 60 s (watchdog; workers are killed first) | `frozen()` in `vp/main.py`, `vp/heartbeat.py` | `watchdog: main loop silent for N s …` |
-| | • no bootstrap file (mount missing, or an empty folder) | `load_node` in `vp/remote_config.py` | `no bootstrap file at …` |
+| | • main loop frozen 60 s (watchdog; workers are killed first) | `frozen()` in `node/main.py`, `node/heartbeat.py` | `watchdog: main loop silent for N s …` |
+| | • no bootstrap file (mount missing, or an empty folder) | `load_node` in `node/remote_config.py` | `no bootstrap file at …` |
 | | • no settings: hub unreachable, no local copy, none in the bootstrap | `load_node` | `RuntimeError: no settings: …` |
 | | • any uncaught Python error | anywhere | a traceback |
-| **3** | Planned restart, nothing is wrong: | `RESTART_CODE` in `vp/remote_config.py` | |
-| | • new valid settings at the hub | `settings_changed` in `vp/main.py` | `settings changed at the hub: restarting to apply them` |
-| | • memory guard: main process over `retention.max_memory_gb` | `vp/main.py` | `memory guard: main process at N MB …` |
+| **3** | Planned restart, nothing is wrong: | `RESTART_CODE` in `node/remote_config.py` | |
+| | • new valid settings at the hub | `settings_changed` in `node/main.py` | `settings changed at the hub: restarting to apply them` |
+| | • memory guard: main process over `retention.max_memory_gb` | `node/main.py` | `memory guard: main process at N MB …` |
 | **137** | Killed (SIGKILL = 128 + 9): Docker after the 60 s stop grace, or the kernel's OOM killer. Not set by the node. | | none; for OOM: `dmesg \| grep -i oom` |
 | **139** | Segfault (128 + 11), usually in native code (DeepStream, TensorRT, a parser `.so`). Not set by the node. | | none; the frames before it, `dmesg` |
 
@@ -22,7 +22,7 @@ A start-up error such as a missing bootstrap or no settings also ends with 1. Th
 
 ## What each supervisor does
 
-| Code | Docker (`restart: unless-stopped`) | systemd (`tools/vision-node.service`) | `tools/run_node.sh` | K3s (planned) |
+| Code | Docker (`restart: unless-stopped`) | systemd (`deploy/systemd/vision-node.service`) | `tools/run_node.sh` | K3s (planned) |
 |---|---|---|---|---|
 | 0 | restarts, **unless stopped by hand** (`docker stop` / `kill` / `compose stop`: then it stays stopped, also after a reboot) | stays stopped (`RestartPreventExitStatus=0`) | stops | restarts (`restartPolicy: Always`) |
 | 1 | restarts; delay doubles from 0.1 s, at most 1 min, reset once it runs 10 s | restarts after 5 s | restarts after 5 s | restarts; repeated crashes give `CrashLoopBackOff` (10 s doubling to 5 min) |
@@ -33,7 +33,7 @@ Docker's HEALTHCHECK never restarts anything: it only marks the container `unhea
 
 ## The health check command
 
-`python3 -m vp.heartbeat` exits **0** if the main loop wrote its heartbeat (`/dev/shm/vp-heartbeat`) under 60 s ago, and **1** if the heartbeat is older or missing. Docker marks the container unhealthy after 3 failures 30 s apart, so about 150 s after the freeze (5 min start-up grace).
+`python3 -m node.heartbeat` exits **0** if the main loop wrote its heartbeat (`/dev/shm/vp-heartbeat`) under 60 s ago, and **1** if the heartbeat is older or missing. Docker marks the container unhealthy after 3 failures 30 s apart, so about 150 s after the freeze (5 min start-up grace).
 
 ## Finding the last exit code
 

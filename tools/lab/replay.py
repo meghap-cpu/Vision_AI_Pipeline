@@ -3,8 +3,8 @@ Usage: python3 tools/lab/replay.py REC.jsonl PLUGIN ['{"setting": value}']"""
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from vp.plugin import Frame, Obj
-from vp.plugins import REGISTRY
+from node.plugin import Frame, Obj
+from node.plugins import REGISTRY
 
 rec, name = sys.argv[1], sys.argv[2]
 params = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}

@@ -16,8 +16,8 @@ guesses): their incident carries on instead of closing and opening again."""
 import cv2
 import numpy as np
 
-from vp.plugin import Handover, Plugin, event
-from vp import vlm
+from node.plugin import Handover, Plugin, event
+from node import vlm
 
 PPE_PROMPT = (
     "You are a safety inspector. Examine this image of a worker carefully.\n"

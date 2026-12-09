@@ -1,5 +1,5 @@
 # The vision node as a container. Production: jetsons with SSDs. Pilot: a test of the architecture.
-# Run from ~/vision-pipeline:  GIT_COMMIT=$(git describe --always --dirty) docker compose -f docker/compose.node.yaml up -d --build
+# Run from ~/vision-pipeline:  GIT_COMMIT=$(git describe --always --dirty) docker compose -f deploy/docker/compose.node.yaml up -d --build
 # (or tools/install_node.sh --container, which does the same)
 # Stop the bare node first (sudo systemctl stop vision-node): both use the same cams, data and models.
 # On the host, clocks still need locking at boot (jetson_clocks); the container can't do that.
@@ -7,9 +7,9 @@ services:
   vision-node:
     image: ${REGISTRY:-local}/vision-pipeline:${VERSION:?set VERSION in .env}
     build:
-      context: ..
-      dockerfile: docker/Dockerfile.jetson
-      args:  # shown in every health report (vp/version.py)
+      context: ../..   # the project folder
+      dockerfile: deploy/docker/Dockerfile.jetson
+      args:  # shown in every health report (node/version.py)
         VERSION: ${VERSION}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}  # build with: GIT_COMMIT=$(git describe --always --dirty) docker compose ...
     runtime: nvidia

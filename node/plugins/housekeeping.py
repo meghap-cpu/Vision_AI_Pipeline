@@ -15,7 +15,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event, iou
+from node.plugin import Plugin, event, iou
 
 KERNEL = np.ones((3, 3), np.uint8)
 

@@ -3,8 +3,8 @@ import http.server, json, os, tempfile, threading, time
 
 import numpy as np
 
-from vp.outbox import Outbox
-from vp.uploader import Uploader
+from node.outbox import Outbox
+from node.uploader import Uploader
 
 
 class Hub:

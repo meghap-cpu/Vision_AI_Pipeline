@@ -4,8 +4,8 @@ Track 2: no hardhat all along                            -> alert at ~11 s (1 s 
 Track 3: head never visible                              -> nothing
 Track 4: no hardhat but outside the zone                 -> nothing
 Track 5: "no hardhat" only at confidence 0.3 (< 0.5)     -> nothing"""
-from vp.plugin import Frame, Obj
-from vp.plugins.ppe import PPEPlugin
+from node.plugin import Frame, Obj
+from node.plugins.ppe import PPEPlugin
 
 HARDHAT, NO_HARDHAT, VEST = 0, 1, 4
 PEOPLE = {1: (0.10, 0.20, 0.20, 0.80), 2: (0.40, 0.20, 0.50, 0.80), 3: (0.70, 0.20, 0.80, 0.80),

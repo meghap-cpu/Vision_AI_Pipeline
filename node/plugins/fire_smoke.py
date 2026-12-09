@@ -4,8 +4,8 @@ Changed: the VLM call never blocks the video; unreadable replies (no JSON, or ne
 true/false) are unknown and counted, never "no fire"; one alert per episode (start + end); a VLM that cannot be
 reached raises a warning instead of looking like "no fire"; a gap of over max_gap_s between pictures starts a new
 batch."""
-from vp.plugin import Plugin, event
-from vp import vlm
+from node.plugin import Plugin, event
+from node import vlm
 
 PROMPT = ('Analyze ALL these frames. Reply ONLY with this JSON, nothing else: '
           '{"fire": true or false, "smoke": true or false}')

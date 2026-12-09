@@ -10,8 +10,8 @@ from gi.repository import GLib, Gst
 import cv2, pyds
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from vp.pose import decode, pose_box, tensors
-from vp.settings import load
+from node.pose import decode, pose_box, tensors
+from node.settings import load
 
 ap = argparse.ArgumentParser()
 ap.add_argument("video"); ap.add_argument("out")

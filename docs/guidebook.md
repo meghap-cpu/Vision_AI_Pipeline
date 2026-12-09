@@ -103,7 +103,7 @@ sudo systemctl enable docker
 7. `jetson_clocks` stops at a reboot. To run it at every start, send the project's service file from the laptop, in the project folder:
 
 ```bash
-scp tools/jetson-clocks.service <name>:/tmp/
+scp deploy/systemd/jetson-clocks.service <name>:/tmp/
 ssh -t <name> 'sudo install -m 644 /tmp/jetson-clocks.service /etc/systemd/system/ && sudo systemctl enable jetson-clocks'
 ```
 
@@ -115,14 +115,14 @@ ssh -t <name> 'sudo install -m 644 /tmp/jetson-clocks.service /etc/systemd/syste
 
 **Do this:**
 
-1. Make the program (once, on one Jetson; the boss is fine). It is built from the Git by the project's release tool, [tools/release.sh](../tools/release.sh), and is called `local/vision-pipeline:<version>`. The version comes from the line `VERSION=` in `docker/.env` (now `0.9.4`).
+1. Make the program (once, on one Jetson; the boss is fine). It is built from the Git by the project's release tool, [tools/release.sh](../tools/release.sh), and is called `local/vision-pipeline:<version>`. The version comes from the line `VERSION=` in `deploy/docker/.env` (now `0.10.0`).
 
 ```bash
 git clone <git-address> ~/vision-pipeline     # if the project is not there yet
 cd ~/vision-pipeline && tools/release.sh
 ```
 
-It runs every test first and stops if one fails. It also stops if that version was already made: then the program is already on the Jetson that made it (`docker image ls local/vision-pipeline` shows it), or, for a changed program, raise `VERSION` in `docker/.env`, save it in Git and run it again. Use the Jetson where you made it in step 3.
+It runs every test first and stops if one fails. It also stops if that version was already made: then the program is already on the Jetson that made it (`docker image ls local/vision-pipeline` shows it), or, for a changed program, raise `VERSION` in `deploy/docker/.env`, save it in Git and run it again. Use the Jetson where you made it in step 3.
 2. Copy the AI model files to every worker, and to the boss if it is a spare. They are not in Git (too big). Download `trt-10.3.0.26.tar.gz` and `trt-10.3.0.26.sha256` from the team's Drive folder `vision-models` to the laptop, then send and unpack them on each Jetson. These files only work on Jetsons with the same system version as in step 0.
 
 ```bash
@@ -168,13 +168,13 @@ Check the file: `sudo python3 -m json.tool /etc/docker/daemon.json` must print i
 3. Put the program into the store, from that Jetson:
 
 ```bash
-docker tag local/vision-pipeline:0.9.4 <boss-address>:5000/vision-pipeline:0.9.4
-docker push <boss-address>:5000/vision-pipeline:0.9.4
+docker tag local/vision-pipeline:0.10.0 <boss-address>:5000/vision-pipeline:0.10.0
+docker push <boss-address>:5000/vision-pipeline:0.10.0
 ```
 
 Never reuse a version number. A changed program always gets a new one.
 
-**Done when:** this shows `0.9.4`:
+**Done when:** this shows `0.10.0`:
 
 ```bash
 curl -s http://<boss-address>:5000/v2/vision-pipeline/tags/list
@@ -347,7 +347,7 @@ The copy still says `192.168.0.117` in the `vlm:` and `hub:` lines. That is the 
 3. Check the file:
 
 ```bash
-docker run --rm -v $PWD/hub/configs/<program>.yaml:/tmp/p.yaml:ro <boss-address>:5000/vision-pipeline:0.9.4 python3 -c "from vp.settings import load; s = load('/tmp/p.yaml'); print('VALID:', len(s.cameras), 'cameras')"
+docker run --rm -v $PWD/hub/configs/<program>.yaml:/tmp/p.yaml:ro <boss-address>:5000/vision-pipeline:0.10.0 python3 -c "from node.settings import load; s = load('/tmp/p.yaml'); print('VALID:', len(s.cameras), 'cameras')"
 ```
 
 It must say `VALID:` and your number of cameras. If it lists problems, stop.
@@ -376,7 +376,7 @@ ssh -t <worker> 'sudo mkdir -p /var/lib/vision/<program>/data'
 2. Make its start file from the ready-made one. This command changes the program name, the Jetson name and the boss address for you:
 
 ```bash
-sed -e 's/pilot-02/<program>/g' -e 's/jetson2/<worker>/g' -e 's/192.168.0.117/<boss-address>/g' k8s/pilot-02.yaml > k8s/<program>.yaml
+sed -e 's/pilot-02/<program>/g' -e 's/jetson2/<worker>/g' -e 's/192.168.0.117/<boss-address>/g' deploy/k8s/pilot-02.yaml > deploy/k8s/<program>.yaml
 ```
 
 Save the new file in Git.
@@ -385,7 +385,7 @@ Save the new file in Git.
 
 ```bash
 kubectl create namespace vision     # first time only
-kubectl apply -f k8s/<program>.yaml
+kubectl apply -f deploy/k8s/<program>.yaml
 kubectl rollout status deploy/pipeline-<program> -n vision --timeout=300s
 ```
 
@@ -459,7 +459,7 @@ Git holds everything you need to rebuild, except secrets and big files.
 | --- | --- |
 | Program and hub code | Git |
 | Camera settings (`hub/configs/`) | Git |
-| Start files (`k8s/`) | Git |
+| Start files (`deploy/k8s/`) | Git |
 | Backup tool (`tools/hub_backup.sh`) | Git |
 | Your plan (`cluster-plan.md`) | Git |
 | Hub password file `hub/.env` | Not in Git. Ask the team lead. |

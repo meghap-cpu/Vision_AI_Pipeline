@@ -1,6 +1,6 @@
 """Which code is running: named in every health report and at start-up, so the hub (and CampNeuron) can tell which
 jetson runs what, e.g. halfway through a rollout.
-- In the image: VP_VERSION and VP_COMMIT are baked in at build (docker/Dockerfile.jetson; the version from docker/.env,
+- In the image: VP_VERSION and VP_COMMIT are baked in at build (deploy/docker/Dockerfile.jetson; the version from deploy/docker/.env,
   the commit from git on the build machine, since .git is never in the image).
 - Bare node (run from the git checkout): version "bare", commit from git; "-dirty" means uncommitted changes."""
 import os

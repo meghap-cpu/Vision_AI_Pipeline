@@ -17,25 +17,25 @@ from gi.repository import GLib, Gst
 import numpy as np
 import pyds
 
-from vp import worker
-from vp.health import HealthReporter
-from vp.heartbeat import Heartbeat
-from vp.version import COMMIT, VERSION
-from vp.outbox import Outbox
-from vp.retention import Retention
-from vp.uploader import Uploader
-from vp.pipeline import build
-from vp.plugin import Frame, Obj
-from vp.pixels import crop_color, crop_zone
-from vp.pose import decode, pose_box, tensors
-from vp.plugins import REGISTRY
-from vp.remote_config import GOOD_AFTER_S, RESTART_CODE, load_node, mark_good, watch
-from vp.pipeline_config import missing_engines
-from vp.router import CropStore, Router, SnapshotRequests
-from vp.supervisor import ErrorCounter, RestartPolicy
-from vp.snapshots import Snapshots
-from vp.watchdog import CameraWatchdog, SlowCameras
-from vp.vlm_watch import VLMWatch
+from node import worker
+from node.health import HealthReporter
+from node.heartbeat import Heartbeat
+from node.version import COMMIT, VERSION
+from node.outbox import Outbox
+from node.retention import Retention
+from node.uploader import Uploader
+from node.pipeline import build
+from node.plugin import Frame, Obj
+from node.pixels import crop_color, crop_zone
+from node.pose import decode, pose_box, tensors
+from node.plugins import REGISTRY
+from node.remote_config import GOOD_AFTER_S, RESTART_CODE, load_node, mark_good, watch
+from node.pipeline_config import missing_engines
+from node.router import CropStore, Router, SnapshotRequests
+from node.supervisor import ErrorCounter, RestartPolicy
+from node.snapshots import Snapshots
+from node.watchdog import CameraWatchdog, SlowCameras
+from node.vlm_watch import VLMWatch
 
 
 class Worker:

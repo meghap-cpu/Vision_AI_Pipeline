@@ -1,6 +1,6 @@
 """Spill with fake detections, the spill model answering every 5th frame. Run: python3 -m tests.test_spill"""
-from vp.plugin import Frame, Obj
-from vp.plugins.spill import SpillPlugin
+from node.plugin import Frame, Obj
+from node.plugins.spill import SpillPlugin
 
 PERSON = Obj(7, 0, 0.9, (0.58, 0.30, 0.68, 0.75), source=1)
 SPILLS = {  # name: (box, confidence, seen from, seen until)

@@ -1,6 +1,6 @@
 # vision-pipeline for Jetson (JetPack 6, DeepStream 7.1), built on the jetson itself.
 # Same library baseline as the pilot where the base image allows (numpy 1.21.5 from apt, pyds 1.2.0, PyYAML 6.0.3).
-# Models, engines, data and this jetson's bootstrap.yaml are mounted from the host (docker/compose.node.yaml),
+# Models, engines, data and this jetson's bootstrap.yaml are mounted from the host (deploy/docker/compose.node.yaml),
 # so one image serves every jetson. The output parsers are compiled on the host first (tools/install_node.sh, step 4):
 # NVIDIA's image has no CUDA headers and its package source is not reachable from outside NVIDIA.
 # Base pinned by digest: the same build next month gives the same image (find it: docker inspect -f '{{index .RepoDigests 0}}')
@@ -21,10 +21,10 @@ RUN pip3 install --no-cache-dir --no-deps \
 WORKDIR /app
 COPY parsers/*.so parsers/
 COPY config config
-COPY vp vp
+COPY node node
 
 # Test stage: the node tests run on exactly the code and libraries of the image, but tests/ never ship in it.
-# Built only when asked (tools/release.sh, install_node.sh): docker build --target test -f docker/Dockerfile.jetson .
+# Built only when asked (tools/release.sh, install_node.sh): docker build --target test -f deploy/docker/Dockerfile.jetson .
 # A failing test fails the build. test_hub_compose checks the hub's files, which aren't here: it runs on the host.
 FROM base AS test
 COPY tests tests
@@ -36,13 +36,13 @@ RUN set -e; for t in tests/test_*.py; do m=$(basename "$t" .py); [ "$m" = test_h
 FROM base AS node
 # Settings come from the hub; bootstrap.yaml (mounted, never in the image: see .dockerignore) says who this jetson is
 # and where the hub is. Without the mount the node stops and says so.
-# Unhealthy when the main loop's heartbeat is over 60 s old (vp/heartbeat.py); start-up (engines loading) gets 5 min.
+# Unhealthy when the main loop's heartbeat is over 60 s old (node/heartbeat.py); start-up (engines loading) gets 5 min.
 # Docker only marks it; the node's own watchdog does the restart. Kubernetes will use the same command as liveness probe.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 CMD ["python3", "-m", "vp.heartbeat"]
-# Which code this is (vp/version.py: in every health report). Last, so a new commit rebuilds only this layer.
-# .git is never in the image: the commit comes from the build machine (docker/compose.node.yaml passes GIT_COMMIT).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 CMD ["python3", "-m", "node.heartbeat"]
+# Which code this is (node/version.py: in every health report). Last, so a new commit rebuilds only this layer.
+# .git is never in the image: the commit comes from the build machine (deploy/docker/compose.node.yaml passes GIT_COMMIT).
 ARG VERSION=dev
 ARG GIT_COMMIT=unknown
 ENV VP_VERSION=$VERSION VP_COMMIT=$GIT_COMMIT
 LABEL org.opencontainers.image.version=$VERSION org.opencontainers.image.revision=$GIT_COMMIT
-CMD ["python3", "-u", "-m", "vp.main", "config/bootstrap.yaml"]
+CMD ["python3", "-u", "-m", "node.main", "config/bootstrap.yaml"]

@@ -20,7 +20,7 @@ metadata:
   name: pipeline-pilot-02
   namespace: vision
   annotations:
-    kubernetes.io/change-cause: "0.9.4: pilot-02 on jetson2, settings from the hub"
+    kubernetes.io/change-cause: "0.10.0: code folder vp/ renamed node/, pilot-02 on jetson2, settings from the hub"
 spec:
   replicas: 1
   strategy:
@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: pipeline
-          image: 192.168.0.117:5000/vision-pipeline:0.9.4
+          image: 192.168.0.117:5000/vision-pipeline:0.10.0
           imagePullPolicy: IfNotPresent
           env:
             - { name: NVIDIA_VISIBLE_DEVICES, value: all }
@@ -51,12 +51,12 @@ spec:
             - { name: bootstrap, mountPath: /app/config/bootstrap.yaml, subPath: bootstrap.yaml, readOnly: true }
             - { name: shm,       mountPath: /dev/shm }
           startupProbe:
-            exec: { command: ["python3", "-m", "vp.heartbeat"] }
+            exec: { command: ["python3", "-m", "node.heartbeat"] }
             periodSeconds: 10
             timeoutSeconds: 10
             failureThreshold: 30
           livenessProbe:
-            exec: { command: ["python3", "-m", "vp.heartbeat"] }
+            exec: { command: ["python3", "-m", "node.heartbeat"] }
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 3

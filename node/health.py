@@ -1,5 +1,5 @@
 """Health reporter: every interval_s the node sends its health to the hub (POST /api/v1/nodes/<node_id>/health):
-code version and commit (vp/version.py), fps per camera, offline cameras, dropped frames, plugin workers, unsent alerts, GPU load, temperatures, memory, disk.
+code version and commit (node/version.py), fps per camera, offline cameras, dropped frames, plugin workers, unsent alerts, GPU load, temperatures, memory, disk.
 Best effort: an unreachable hub just misses a report, and missing reports are how the hub spots a dead node.
 Values the device can't provide (e.g. Jetson sensors on a PC) are left out."""
 import glob
@@ -11,7 +11,7 @@ import time
 import urllib.request
 from datetime import datetime
 
-from vp.version import COMMIT, VERSION
+from node.version import COMMIT, VERSION
 
 
 class HealthReporter:

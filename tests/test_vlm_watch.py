@@ -2,7 +2,7 @@
 import http.server
 import threading
 
-from vp.vlm_watch import VLMWatch
+from node.vlm_watch import VLMWatch
 
 
 class Server:

@@ -16,7 +16,7 @@
 # into /var/lib/vision/models/trt-<TRT>, so an image with another TensorRT gets its own folder.
 #
 # Where things live         bare node                         container node
-#   models + engines        models/                           /var/lib/vision/models/trt-<TRT from docker/.env>
+#   models + engines        models/                           /var/lib/vision/models/trt-<TRT from deploy/docker/.env>
 #   who this jetson is      config/bootstrap.yaml             /var/lib/vision/bootstrap.yaml
 #   outbox, photos          data/                             /var/lib/vision/data
 #   started at boot by      vision-node.service               Docker (restart: unless-stopped) + jetson-clocks.service
@@ -39,10 +39,10 @@ ROOT=${ROOT:-/var/lib/vision}
 PYDS_URL="https://github.com/NVIDIA-AI-IOT/deepstream_python_apps/releases/download/v1.2.0/pyds-1.2.0-cp310-cp310-linux_aarch64.whl"
 APT_PKGS="python3-gi python3-gst-1.0 python3-numpy python3-yaml python3-pip gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav g++"
 MAXN=0  # nvpmodel mode 0 = MAXN on AGX Orin: the pilot since 23 Nov (all 16 cams at target under full PPE load)
-COMPOSE="docker compose -f docker/compose.node.yaml"
+COMPOSE="docker compose -f deploy/docker/compose.node.yaml"
 if [ $CONTAINER = 1 ]; then
-  VERSION=$(sed -n 's/^VERSION=//p' docker/.env); TRT=$(sed -n 's/^TRT=//p' docker/.env)
-  [ -n "$VERSION" ] && [ -n "$TRT" ] || { echo "docker/.env needs VERSION and TRT"; exit 2; }
+  VERSION=$(sed -n 's/^VERSION=//p' deploy/docker/.env); TRT=$(sed -n 's/^TRT=//p' deploy/docker/.env)
+  [ -n "$VERSION" ] && [ -n "$TRT" ] || { echo "deploy/docker/.env needs VERSION and TRT"; exit 2; }
   IMAGE="local/vision-pipeline:$VERSION"; MODELS="$ROOT/models/trt-$TRT"; BOOTSTRAP="$ROOT/bootstrap.yaml"
   export GIT_COMMIT; GIT_COMMIT=$(git describe --always --dirty --abbrev=7 2>/dev/null || echo unknown)
 else
@@ -176,12 +176,12 @@ if [ $CONTAINER = 1 ]; then
   else ok "bare node service off"; fi
   if systemctl is-enabled -q jetson-clocks 2>/dev/null; then ok "jetson-clocks service (clocks locked at boot)"
   elif [ $CHECK = 1 ]; then todo "install and enable jetson-clocks.service"
-  else sudo cp tools/jetson-clocks.service /etc/systemd/system/ && sudo systemctl daemon-reload \
+  else sudo cp deploy/systemd/jetson-clocks.service /etc/systemd/system/ && sudo systemctl daemon-reload \
     && sudo systemctl enable --now jetson-clocks -q && ok "jetson-clocks installed and enabled" || bad "jetson-clocks service"; fi
   echo "  note: the container starts at boot once it has been started (--start): restart: unless-stopped"
 else
   UNIT=${UNIT:-/etc/systemd/system/vision-node.service}
-  WANT=$(sed -e "s|^User=.*|User=$ME|" -e "s|^WorkingDirectory=.*|WorkingDirectory=$PROJECT|" tools/vision-node.service)
+  WANT=$(sed -e "s|^User=.*|User=$ME|" -e "s|^WorkingDirectory=.*|WorkingDirectory=$PROJECT|" deploy/systemd/vision-node.service)
   if [ -f "$UNIT" ] && [ "$(cat "$UNIT")" = "$WANT" ]; then ok "vision-node service (user $ME, $PROJECT)"
   elif [ $CHECK = 1 ]; then todo "install $UNIT (user $ME, $PROJECT)"
   else echo "$WANT" | sudo tee "$UNIT" > /dev/null && sudo systemctl daemon-reload && sudo systemctl enable vision-node -q && ok "installed and enabled"; fi
@@ -191,7 +191,7 @@ fi
 step "10. Tests$([ $CONTAINER = 1 ] && echo " (the image's test stage: same code and libraries as the image)")"
 if [ $CHECK = 1 ]; then todo "run tests/"
 elif [ $CONTAINER = 1 ]; then
-  docker build --target test -f docker/Dockerfile.jetson . > /tmp/t_image.log 2>&1 \
+  docker build --target test -f deploy/docker/Dockerfile.jetson . > /tmp/t_image.log 2>&1 \
     && ok "all node tests pass in the image" || bad "tests in the image (see /tmp/t_image.log)"
 else
   for t in tests/test_*.py; do m=$(basename "$t" .py)

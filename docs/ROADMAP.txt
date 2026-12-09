@@ -50,7 +50,7 @@ MILESTONES
               [x] fps same as bare node, 137 alerts in 2 min reached the hub, 0 unsent             (Day 13)
               [x] settings change - restarted by itself in 51 sec                                  (Day 13)
               [x] reboot - back by itself 19 sec after boot                                        (Day 13)
-              [x] clocks locked at boot by its own service (tools/jetson-clocks.service)           (Day 13)
+              [x] clocks locked at boot by its own service (deploy/systemd/jetson-clocks.service)           (Day 13)
               [x] memory - flat over 20 hrs: 3,401 to 3,429 MB (~35 MB/day vs 500-1600 on the bare node) (Day 14)
               [x] the pilot node runs as the container now                                         (Nov)
               [ ] production edge jetsons use containers once they get SSDs (later)

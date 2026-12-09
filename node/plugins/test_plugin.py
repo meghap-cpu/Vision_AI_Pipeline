@@ -1,4 +1,4 @@
-from vp.plugin import Plugin, event
+from node.plugin import Plugin, event
 
 
 class TestPlugin(Plugin):

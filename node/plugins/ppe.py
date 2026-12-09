@@ -18,8 +18,8 @@ from collections import deque
 import cv2
 import numpy as np
 
-from vp.plugin import Handover, Plugin, event
-from vp.schedule import Schedule
+from node.plugin import Handover, Plugin, event
+from node.schedule import Schedule
 
 HEAD, BODY = "hardhat", "vest"
 

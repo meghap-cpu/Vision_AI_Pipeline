@@ -14,7 +14,7 @@ from collections import deque
 import cv2
 import numpy as np
 
-from vp.plugin import Plugin, event, iou
+from node.plugin import Plugin, event, iou
 
 FRAME_PX = 1280 * 720  # min_area_px is measured on a frame of this size, as in the original
 
