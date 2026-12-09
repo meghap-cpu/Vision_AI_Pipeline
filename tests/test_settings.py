@@ -3,8 +3,8 @@ import copy, http.server, os, tempfile, threading, time
 
 import yaml
 
-from node.config import remote_config as rc
-from node.config.settings import from_dict
+from node.settings import remote_config as rc
+from node.settings.settings import from_dict
 
 BASE = {"node_id": "n1", "site_id": "camp", "engine": {"max_batch": 4},
         "cameras": [{"id": "cam00", "uri": "rtsp://cam/0", "use_cases": {"motion": {}}}]}

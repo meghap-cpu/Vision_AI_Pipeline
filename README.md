@@ -56,7 +56,7 @@ settings are files in `hub/configs/`, one per camera computer.
 | `node/plugins/` | One file for each thing it looks for (`ppe.py`, `man_down.py`, `spill.py`, …) |
 | `node/delivery/` | Keeps every alert safe on disk until the hub has it, then sends it (with its photo) |
 | `node/monitoring/` | Checks the program is healthy: dead cameras, frozen loops, memory, health reports to the hub |
-| `node/config/` | Reads the settings from the hub: which cameras, which rules, when each one is active |
+| `node/settings/` | Reads the settings from the hub: which cameras, which rules, when each one is active |
 | `hub/` | The hub: its program (`app/`), its tests and its settings (`.env`) |
 | `hub/configs/` | The settings for each camera computer (`pilot-01.yaml`, …) |
 | `tests/` | Tests for the camera computer's program. They run on any PC, with no cameras or GPU. |

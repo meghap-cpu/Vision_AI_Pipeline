@@ -2,14 +2,14 @@
 Run: python3 -m tests.test_rules"""
 from node.plugin import Frame, Obj
 from node.plugins.ppe import PPEPlugin
-from node.config.rules import expand
+from node.settings.rules import expand
 
 
 def test_clash():
     """Two rules (or two places of one rule) for one use case on one camera: the plugin takes one setting, so the
     last silently replaced the first. Now refused with the reason (the node keeps its current settings)."""
     import copy
-    from node.config.settings import from_dict
+    from node.settings.settings import from_dict
     base = {"node_id": "n", "site_id": "s", "engine": {"max_batch": 4, "height": 720},
             "cameras": [{"id": "cam01", "uri": "x"}], "detection_types": {"crowd": {}, "ppe": {}},
             "rules": [{"name": "Gate crowd", "detection": "crowd", "instances": [{"camera": "cam01", "instance": "Gate"}]},

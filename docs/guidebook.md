@@ -347,7 +347,7 @@ The copy still says `192.168.0.117` in the `vlm:` and `hub:` lines. That is the 
 3. Check the file:
 
 ```bash
-docker run --rm -v $PWD/hub/configs/<program>.yaml:/tmp/p.yaml:ro <boss-address>:5000/vision-pipeline:0.10.0 python3 -c "from node.config.settings import load; s = load('/tmp/p.yaml'); print('VALID:', len(s.cameras), 'cameras')"
+docker run --rm -v $PWD/hub/configs/<program>.yaml:/tmp/p.yaml:ro <boss-address>:5000/vision-pipeline:0.10.0 python3 -c "from node.settings.settings import load; s = load('/tmp/p.yaml'); print('VALID:', len(s.cameras), 'cameras')"
 ```
 
 It must say `VALID:` and your number of cameras. If it lists problems, stop.

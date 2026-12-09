@@ -29,7 +29,7 @@ from node.plugin import Frame, Obj
 from node.video.pixels import crop_color, crop_zone
 from node.video.pose import decode, pose_box, tensors
 from node.plugins import REGISTRY
-from node.config.remote_config import GOOD_AFTER_S, RESTART_CODE, load_node, mark_good, watch
+from node.settings.remote_config import GOOD_AFTER_S, RESTART_CODE, load_node, mark_good, watch
 from node.video.pipeline_config import missing_engines
 from node.video.router import CropStore, Router, SnapshotRequests
 from node.monitoring.supervisor import ErrorCounter, RestartPolicy

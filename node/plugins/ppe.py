@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from node.plugin import Handover, Plugin, event
-from node.config.schedule import Schedule
+from node.settings.schedule import Schedule
 
 HEAD, BODY = "hardhat", "vest"
 
