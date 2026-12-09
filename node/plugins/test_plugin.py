@@ -1,4 +1,4 @@
-from node.plugin import Plugin, event
+from node.plugins.base import Plugin, event
 
 
 class TestPlugin(Plugin):

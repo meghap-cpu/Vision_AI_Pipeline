@@ -2,7 +2,7 @@
 import queue
 
 from node import worker
-from node.plugin import Frame, Plugin, event
+from node.plugins.base import Frame, Plugin, event
 from node.plugins import REGISTRY
 
 

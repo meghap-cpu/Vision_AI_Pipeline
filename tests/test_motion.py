@@ -2,7 +2,7 @@
 Expected: motion_start, motion_end, motion_start. Run: python3 -m tests.test_motion"""
 import numpy as np
 
-from node.plugin import Frame
+from node.plugins.base import Frame
 from node.plugins.motion import MotionPlugin
 
 FPS, H, W = 5, 160, 320

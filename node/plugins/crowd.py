@@ -8,7 +8,7 @@ all timing from frame timestamps. Also:
 - incident names carry a counter, so two crowds first seen on the same frame stay apart."""
 import numpy as np
 
-from node.plugin import Plugin, event, iou
+from node.plugins.base import Plugin, event, iou
 
 
 def clusters(points, eps, min_samples):

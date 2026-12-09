@@ -2,7 +2,7 @@
 import queue
 from datetime import datetime
 
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.settings.schedule import Schedule
 from node import worker
 

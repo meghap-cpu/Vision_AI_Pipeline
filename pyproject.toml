@@ -1,0 +1,19 @@
+# What the vision pipeline needs to run its tests on any computer:  pip install -e .
+# On a Jetson these come with JetPack and DeepStream instead (with pyds and gi), so this file is not used there.
+# The hub has its own list: hub/requirements.txt.
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vision-pipeline"
+version = "0"  # not used: the real version is VERSION in deploy/docker/.env
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pyyaml",
+    "opencv-python-headless",
+]
+
+[tool.setuptools.packages.find]
+include = ["node*"]

@@ -1,6 +1,6 @@
 """CampNeuron's settings shape: expansion into per-camera settings, and PPE with per-item rules.
 Run: python3 -m tests.test_rules"""
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.plugins.ppe import PPEPlugin
 from node.settings.rules import expand
 

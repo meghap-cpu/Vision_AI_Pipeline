@@ -3,7 +3,7 @@ Usage: python3 tools/lab/replay.py REC.jsonl PLUGIN ['{"setting": value}']"""
 import json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.plugins import REGISTRY
 
 rec, name = sys.argv[1], sys.argv[2]

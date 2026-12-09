@@ -16,7 +16,7 @@ guesses): their incident carries on instead of closing and opening again."""
 import cv2
 import numpy as np
 
-from node.plugin import Handover, Plugin, event
+from node.plugins.base import Handover, Plugin, event
 from node import vlm
 
 PPE_PROMPT = (

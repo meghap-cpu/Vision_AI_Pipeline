@@ -5,7 +5,7 @@ import http.server, json, threading, time
 import numpy as np
 
 from node import vlm
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.plugins.fire_smoke import FireSmokePlugin
 from node.plugins.worker_at_height import WorkerAtHeightPlugin
 

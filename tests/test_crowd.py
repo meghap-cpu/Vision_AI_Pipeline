@@ -1,5 +1,5 @@
 """Crowd episodes on made-up people. Run: python3 -m tests.test_crowd"""
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.plugins.crowd import CrowdPlugin
 
 FPS = 5

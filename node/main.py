@@ -25,7 +25,7 @@ from node.delivery.outbox import Outbox
 from node.delivery.retention import Retention
 from node.delivery.uploader import Uploader
 from node.video.pipeline import build
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.video.pixels import crop_color, crop_zone
 from node.video.pose import decode, pose_box, tensors
 from node.plugins import REGISTRY

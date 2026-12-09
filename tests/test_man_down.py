@@ -1,5 +1,5 @@
 """Man-down on made-up skeletons at 5 fps on a 1280x720 frame. Run: python3 -m tests.test_man_down"""
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.plugins.man_down import ManDownPlugin
 
 W, H, FPS = 1280, 720, 5

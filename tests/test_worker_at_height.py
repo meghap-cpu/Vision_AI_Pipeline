@@ -3,7 +3,7 @@ from concurrent.futures import Future
 
 import numpy as np
 
-from node.plugin import Frame, Obj
+from node.plugins.base import Frame, Obj
 from node.plugins.worker_at_height import WorkerAtHeightPlugin, parse_ppe
 
 OK = {"harness": True, "helmet": True, "vest": True}

@@ -56,7 +56,7 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 | --- | --- |
 | `node/` | The vision pipeline: the program that runs on each Jetson |
 | `node/video/` | Reads the cameras and runs the AI models on each picture |
-| `node/plugins/` | One plugin per thing it looks for (`ppe.py`, `fire_smoke.py`, …) |
+| `node/plugins/` | One plugin per thing it looks for (`ppe.py`, `fire_smoke.py`, …), and `base.py`: what every plugin receives and returns |
 | `node/delivery/` | Saves every alert safely on the Jetson, then sends it to the hub |
 | `node/monitoring/` | Checks the pipeline is healthy: broken cameras, freezes, memory; sends health reports |
 | `node/settings/` | Reads the Jetson's settings from the hub |
@@ -143,7 +143,7 @@ helmet for 12 seconds", and checks that it reacts the right way. No cameras or J
 ```bash
 sudo apt install -y python3-venv
 python3 -m venv .venv
-.venv/bin/pip install numpy pyyaml opencv-python-headless
+.venv/bin/pip install -e .      # installs what pyproject.toml lists
 ```
 
 2. Run all the tests:
@@ -551,7 +551,7 @@ no setting does what you need.
 | What you want to change | Where |
 | --- | --- |
 | A safety rule: when crowd, fire and smoke, PPE, man down, spill, worker at height or motion alerts | `node/plugins/<name>.py` (for example `crowd.py`) |
-| A new thing to look for | A new file in `node/plugins/` (copy a short one, like `fire_smoke.py`) and its own test |
+| A new thing to look for | A new file in `node/plugins/` (copy a short one, like `fire_smoke.py`; `base.py` explains what a plugin gets and returns), list it in `node/plugins/__init__.py`, and give it its own test |
 | Reading the cameras, the AI models, the photos | `node/video/` |
 | Sending alerts and photos to the hub, and keeping them when the hub is down | `node/delivery/` |
 | Health checks and restarting stuck parts | `node/monitoring/` |

@@ -3,7 +3,7 @@ from concurrent.futures import Future
 
 import numpy as np
 
-from node.plugin import Frame
+from node.plugins.base import Frame
 from node.plugins.fire_smoke import FireSmokePlugin
 
 NO, YES = {"fire": False, "smoke": False}, {"fire": True, "smoke": False}

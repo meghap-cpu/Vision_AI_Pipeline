@@ -1,6 +1,6 @@
 """Tracker ID switches: a person who comes back with a new track ID where they were lost a moment ago keeps their
 incident (ppe, man_down, worker_at_height); two real people side by side stay apart. Run: python3 -m tests.test_handover"""
-from node.plugin import Frame, Handover, Obj
+from node.plugins.base import Frame, Handover, Obj
 from node.plugins.man_down import ManDownPlugin
 from node.plugins.ppe import PPEPlugin
 from node.plugins.worker_at_height import WorkerAtHeightPlugin
