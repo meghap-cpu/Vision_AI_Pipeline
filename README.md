@@ -71,7 +71,7 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 | `deploy/docker/` | Docker files for the vision pipeline (Part B) |
 | `deploy/k8s/` | K3s files for the vision pipeline (Part C) |
 | `deploy/systemd/` | Services that start things by themselves when a Jetson switches on |
-| `docs/` | More guides: `guidebook.md` (a real camp with many Jetsons) and `maintainers.md` (technical notes) |
+| `docs/` | More guides: how it works, settings, deployment, testing, a real camp, and maintainers' notes (see section 7) |
 
 ### The scripts in `tools/`
 
@@ -655,5 +655,9 @@ Still stuck? Write down what you typed and copy the last 20 lines it printed, th
 
 ## 7. Want to know more?
 
+- [docs/architecture.md](docs/architecture.md): how the parts work inside, what happens to one alert, how it heals itself
+- [docs/configuration.md](docs/configuration.md): every setting, where it lives, and what happens when it changes
+- [docs/deployment.md](docs/deployment.md): what runs where, the three ways to run it, releases and rollbacks, the hub's backups
+- [docs/testing.md](docs/testing.md): every test, what it covers, and how to write a new one
 - [docs/guidebook.md](docs/guidebook.md): setting up a real camp with many Jetsons
-- [docs/maintainers.md](docs/maintainers.md): technical notes for the people who build and release the system
+- [docs/maintainers.md](docs/maintainers.md): the Kubernetes design decisions

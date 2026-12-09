@@ -1,8 +1,9 @@
 # For maintainers
 
-Technical notes moved out of the README. New to the project? Start with the [README](../README.md) instead.
+Design decisions behind the K3s set-up. New to the project? Start with the [README](../README.md). How the system
+works is in [architecture.md](architecture.md); releasing and rolling back in [deployment.md](deployment.md);
+the tests in [testing.md](testing.md).
 
-Not in git, on each jetson: `/var/lib/vision/` (data, models + engines per TensorRT version, bootstrap.yaml).
 Test videos on the pilot: `~/Videos/vision-pipeline/`.
 
 ## Kubernetes: the six answers
@@ -19,18 +20,3 @@ Every K3s setting follows from these (handbook, Kubernetes 9). Decided 26 Nov, b
 | 6. How do we know it's alive; how long to start? | Liveness: `python3 -m node.monitoring.heartbeat` (heartbeat under 60 s old), every 30 s, 3 failures. Start-up: engines load in ~1–3 min → startup probe with the same command, up to 10 min. Exit 3 (new settings) counts as a crash in K3s: apply settings without exiting first | Liveness and readiness: `GET /health` (checks the database), start-up ~60 s |
 
 Also needed for the node: the NVIDIA runtime class (GPU), a stop grace of 60 s (`terminationGracePeriodSeconds`), resource requests, and an SSD first (K3s keeps its own copy of the 5.4 GB image and starts deleting images above ~85% disk; the pilot is at 81%).
-
-## Releasing node code
-
-Raise `VERSION` in `deploy/docker/.env`, commit, then `tools/release.sh --deploy`. It refuses uncommitted code, a version
-already released and any failing test (host, then inside the image's test stage); it tags the commit `node-v<VERSION>`.
-Rollback: set the previous `VERSION` in `deploy/docker/.env` and `docker compose -f deploy/docker/compose.node.yaml up -d`.
-
-## Quick start
-
-```bash
-tools/run_tests.sh                                            # node tests (~1 min)
-(cd hub && docker compose up -d)                              # hub first
-GIT_COMMIT=$(git describe --always --dirty) docker compose -f deploy/docker/compose.node.yaml up -d --build
-tools/install_node.sh --check --container                     # what a new jetson still needs
-```
