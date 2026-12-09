@@ -106,7 +106,7 @@ dotted arrows are queues between processes, and thick arrows go over the network
 relative to `node/` and `hub/app/`.
 
 ```mermaid
-flowchart LR
+flowchart TD
   cams(("CCTV cameras"))
   vlmsrv["VLM servers"]
   kafka["Kafka"]
