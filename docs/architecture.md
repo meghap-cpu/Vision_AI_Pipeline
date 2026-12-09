@@ -4,15 +4,43 @@ How the system is built and why. For setting it up and testing it, follow the [R
 
 ## The parts
 
-```
-                                   ┌──────────────── central Jetson ────────────────┐
-CCTV cameras ──RTSP──▶ edge Jetson │ hub (api-dashboard) ──▶ Postgres                │ ──▶ CampNeuron's Kafka
-                       (vision     │       │                                        │     (safety.alerts,
-                        pipeline)  │       └──▶ Kafka publisher ────────────────────┘      vision.health)
-                          │   ▲
-                          │   └──── settings (GET /api/v1/nodes/<id>/config)
-                          │
-                          └──photos──▶ VLM Jetson (vLLM, Qwen3-VL-4B): "is there fire?", "is the harness clipped?"
+```mermaid
+flowchart LR
+  cams(("CCTV cameras"))
+
+  subgraph edge["Edge Jetsons × N"]
+    pipeline["Vision pipeline<br/>node/"]
+  end
+
+  subgraph vlms["VLM Jetsons"]
+    vlm1["Main VLM<br/>vLLM, Qwen3-VL-4B"]
+    vlm2["Backup VLM"]
+  end
+
+  subgraph central["Central Jetson: hub/"]
+    cfg["Node settings<br/>configs/*.yaml"]
+    fo["Node failover<br/>app/failover.py"]
+    api["Hub API, port 8100<br/>app/main.py"]
+    db[("Postgres")]
+    bg["Background jobs<br/>app/background.py"]
+  end
+
+  kafka["CampNeuron's Kafka<br/>safety.alerts, vision.health"]
+  cn["CampNeuron"]
+  op(("Operator"))
+
+  cams -->|"RTSP video"| pipeline
+  pipeline -->|"photos: fire? harness?"| vlm1
+  pipeline -.->|"when the main one fails"| vlm2
+  pipeline -->|"alerts, photos, health"| api
+  cfg --> fo
+  fo -->|"own cameras + a down partner's"| api
+  api -->|"settings: the node asks every 60 s"| pipeline
+  api --> db
+  bg <-->|"new alerts; node_down when health stops"| db
+  bg -->|"alerts in CampNeuron's format"| kafka
+  kafka --> cn
+  op -->|"views and closes incidents"| api
 ```
 
 | Part | Runs where | What it does | In this repo |
@@ -30,16 +58,26 @@ behind any network.
 
 One node is one Python process (`node/main.py`) plus one worker process per use case.
 
-```
-cameras ─▶ DeepStream pipeline (node/video/pipeline.py) ─▶ probe ─▶ Router ─▶ worker process per use case
-           nvurisrcbin per camera → nvstreammux →           (video   (node/     (node/worker.py runs
-           person detector → tracker → extra models         thread)  video/     node/plugins/<name>.py
-           (PPE, pose, spill)                                         router.py) for every camera that has it)
-                                                                                   │ events
-                                                                                   ▼
-   hub ◀── Uploader (node/delivery/uploader.py) ◀── Outbox (SQLite, node/delivery/outbox.py) ◀── main loop
-                                                         ▲
-                                         Snapshots (node/video/snapshots.py): the photo for each alert
+```mermaid
+flowchart TD
+  cams(("Cameras")) -->|"RTSP"| pipe["DeepStream pipeline: video/pipeline.py<br/>person detector, tracker, PPE, pose, spill"]
+  pipe --> probe["Probe on the video thread: main.py<br/>video/pose.py, video/pixels.py"]
+  probe --> router["Router: video/router.py"]
+  router -->|"frames at analysis_fps"| worker["One worker process per use case<br/>worker.py, settings/schedule.py"]
+  worker --> plugins["Plugins: plugins/*.py<br/>built on plugins/base.py"]
+  plugins -->|"fire_smoke, worker_at_height"| vlmc["VLM client: vlm.py"]
+  vlmc --> vlms["VLM Jetsons"]
+  plugins -->|"events"| loop["Main loop: main.py"]
+  loop --> outbox[("Outbox, SQLite<br/>delivery/outbox.py")]
+  loop -->|"photo wanted"| snaps["Snapshots: video/snapshots.py"]
+  snaps -->|"photo file"| outbox
+  outbox --> up["Uploader: delivery/uploader.py"]
+  up -->|"events, then photos"| hub["Hub"]
+  ret["Retention: delivery/retention.py"] -.->|"deletes only what was delivered"| outbox
+  hub -->|"settings"| rc["Settings: settings/remote_config.py,<br/>settings.py, rules.py"]
+  rc -->|"at start; new ones: exit 3 and restart"| loop
+  mon["Monitoring: monitoring/<br/>health, heartbeat, watchdog, vlm_watch, version"] -->|"health report every 30 s"| hub
+  mon -->|"camera_offline, vlm_down, ..."| outbox
 ```
 
 1. **Video.** DeepStream decodes every camera on the GPU, batches the frames, and runs the person detector and
