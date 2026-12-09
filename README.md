@@ -81,7 +81,7 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 | `hub_smoke_test.py` | Sends test alerts to a hub and checks what it did with them | A2 |
 | `install_node.sh` | Sets up a Jetson to run the vision pipeline. With `--check`, only reports what is missing. | A3, B |
 | `run_node.sh` | Runs the vision pipeline in the terminal, for development, and restarts it when its settings change | |
-| `release.sh` | Builds and tests a new version of the Docker image | B5 |
+| `release.sh` | Builds and tests a new version of the Docker image | B5, D4 |
 | `make_node_config.py` | Makes a new Jetson's settings file from an existing one, with its own cameras | Many Jetsons |
 | `jetson_inventory.sh` | Prints what a Jetson has: model, memory, software, disks, network. Changes nothing. | |
 | `check_daily.sh` | Daily health report from the hub: open incidents, alerts per plugin, slow cameras, node restarts | Daily |
@@ -95,13 +95,14 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 
 ## 4. Before you start
 
-**There are three parts. Each one is a different way to run the vision pipeline:**
+**Parts A, B and C are three different ways to run the vision pipeline. Part D is for changing it later:**
 
 | Part | What you do | What you need | Time |
 | --- | --- | --- | --- |
 | **A. Test the vision pipeline** | Run the tests, start the hub, then run the vision pipeline directly on a Jetson | A Linux computer, then a Jetson | 2–3 hours |
 | **B. Run it in Docker** | Pack the vision pipeline into a Docker image and test it that way | The same Jetson, after Part A | 1 hour |
 | **C. Run it on K3s** | Let K3s start it, watch it and restart it, and test it that way | The same Jetson, after Part B | 1 hour |
+| **D. Change the code** | Change how the vision pipeline behaves, test it, and put the new version on the Jetson | Any Linux computer, then the Jetson | As needed |
 
 Do them **in order**: each part uses things set up in the part before. Each step ends with **"Done when"**.
 Don't move on until that is true.
@@ -530,6 +531,84 @@ When you're finished with everything, switch off the test cameras, the stand-in 
 sudo systemctl disable --now vp-test-cameras vp-standin-vlm@8001 vp-standin-vlm@8002
 (cd hub && docker compose stop)
 ```
+
+---
+
+## Part D: change the code
+
+Do this when the vision pipeline should **behave differently**, for example: alert for a crowd in a new way, or
+look for something new.
+
+### D1. Is it really a code change?
+
+Many changes are only a **setting**: a number, a camera, or which plugins run on which camera. Settings live
+in `hub/configs/<node>.yaml` (for example `min_people: 3`). Change the file and save it; the node picks it up from
+the hub within a minute (as in A4). **No code change, no new version, no rebuild.** Use a code change only when
+no setting does what you need.
+
+### D2. Find the right file
+
+| What you want to change | Where |
+| --- | --- |
+| A safety rule: when crowd, fire and smoke, PPE, man down, spill, worker at height or motion alerts | `node/plugins/<name>.py` (for example `crowd.py`) |
+| A new thing to look for | A new file in `node/plugins/` (copy the shortest one, `motion.py`) and its own test |
+| Reading the cameras, the AI models, the photos | `node/video/` |
+| Sending alerts and photos to the hub, and keeping them when the hub is down | `node/delivery/` |
+| Health checks and restarting stuck parts | `node/monitoring/` |
+| Reading settings, schedules and rules | `node/settings/` |
+| What the hub does with alerts (incidents, the dashboard, Kafka) | `hub/app/`. This is the hub, not the vision pipeline: after a change, run `cd hub && docker compose up -d --build` |
+
+Every plugin has a test with the same name: `node/plugins/crowd.py` is tested by `tests/test_crowd.py`.
+
+### D3. Change it and test it (any Linux computer)
+
+1. Make the change.
+2. Change or add a test in `tests/` that shows the new behaviour. Each test feeds the plugin made-up camera
+   results and checks which alerts come out, so no Jetson or camera is needed.
+3. Run all the tests:
+
+```bash
+PY=.venv/bin/python tools/run_tests.sh
+```
+
+**Done when** it ends with `=== 26/26 passed` (or more, if you added a test file). Then commit, and push:
+
+```bash
+git commit -am "crowd: count people who stand closer together"
+git push
+```
+
+### D4. Put the new code on the Jetson
+
+On the Jetson, first get the new code: `cd ~/vision-pipeline && git pull`. Then, depending on how the vision
+pipeline runs there (only one way at a time):
+
+**Directly (Part A).** The vision pipeline runs from the project folder, so a restart is enough:
+
+```bash
+tools/run_tests.sh
+sudo systemctl restart vision-node
+journalctl -u vision-node -f        # look for "settings from: hub" and "starting 8 cameras"
+```
+
+To go back: `git checkout <the old commit>` and restart again.
+
+**In Docker (Part B).** The code is packed inside the image, so make a new version, as in **B5**: raise
+`VERSION` in `deploy/docker/.env` (`0.10.0` → `0.10.1`), commit, then run `tools/release.sh --deploy`.
+
+**On K3s (Part C).** Make the new image as in B5, but **without** `--deploy`, so Docker doesn't start a second
+copy. Then give it to K3s and point the manifest at it:
+
+```bash
+tools/release.sh                                    # builds and tests local/vision-pipeline:0.10.1
+docker save local/vision-pipeline:0.10.1 | sudo k3s ctr images import -
+sed -i 's#vision-pipeline:0.10.0#vision-pipeline:0.10.1#' deploy/k8s/test-01.yaml
+sudo kubectl apply -f deploy/k8s/test-01.yaml
+sudo kubectl rollout status deploy/pipeline-test-01 -n vision --timeout=600s
+```
+
+**Done when** it says `successfully rolled out` and `/demo` shows `test-01` as **UP**. To go back to the
+version before: `sudo kubectl rollout undo deploy/pipeline-test-01 -n vision`.
 
 ---
 
