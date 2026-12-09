@@ -73,6 +73,24 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 | `deploy/systemd/` | Services that start things by themselves when a Jetson switches on |
 | `docs/` | More guides: `guidebook.md` (a real camp with many Jetsons) and `maintainers.md` (technical notes) |
 
+### The scripts in `tools/`
+
+| Script | What it does | Used in |
+| --- | --- | --- |
+| `run_tests.sh` | Runs all the tests; with `--hub`, also the hub's tests | A1, A2 |
+| `hub_smoke_test.py` | Sends test alerts to a hub and checks what it did with them | A2 |
+| `install_node.sh` | Sets up a Jetson to run the vision pipeline. With `--check`, only reports what is missing. | A3, B |
+| `run_node.sh` | Runs the vision pipeline in the terminal, for development, and restarts it when its settings change | |
+| `release.sh` | Builds and tests a new version of the Docker image | B5 |
+| `make_node_config.py` | Makes a new Jetson's settings file from an existing one, with its own cameras | Many Jetsons |
+| `jetson_inventory.sh` | Prints what a Jetson has: model, memory, software, disks, network. Changes nothing. | |
+| `check_daily.sh` | Daily health report from the hub: open incidents, alerts per plugin, slow cameras, node restarts | Daily |
+| `hub_backup.sh` | Backs up the hub's database (run every night) and tests that a backup can be restored | Daily |
+| `bench/start_test_cameras.sh` | Starts the test cameras (the recorded video, sent as live RTSP cameras) | A3 |
+| `bench/standin_vlm.py` | The stand-in VLM | A3 |
+| `lab/record_poses.py`, `lab/replay.py` | Record what the AI sees in a video once, then replay it through one plugin to tune its settings in seconds | Tuning |
+| `lab/rfdetr_normalise_inside.py` | Prepares the helmet-and-vest AI model so the Jetson can use it | New models |
+
 ---
 
 ## 4. Before you start
