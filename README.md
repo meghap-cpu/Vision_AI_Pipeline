@@ -1,110 +1,125 @@
-# Vision_AI_Pipeline
+# Camera safety system
 
-**New here? Read this page from top to bottom.** You do not need to read the code. It explains what the system
-does, how the pieces fit together, and how to set it up and test it step by step.
+**New here? Read this page from top to bottom.** You don't need to read the code. This page explains what the
+system does, how its parts work together, and how to set it up and test it, step by step.
 
 ---
 
-## 1. What this system does
+## 1. What it does
 
-Work camps have many security cameras and nobody can watch them all day. This system watches the video for you
-and raises an **alert with a photo** within a few seconds when it sees something unsafe:
+A work camp has many security cameras, and nobody can watch them all day. This system watches the video for you.
+When it sees something unsafe, it sends a **warning with a photo** within a few seconds.
 
-| What it looks for | Name in the code |
+| What it looks for | The name you will see on screen |
 | --- | --- |
-| Worker without a helmet or safety vest | `ppe` |
-| Person lying on the ground (fell or collapsed) | `man_down` |
-| Spill on the floor | `spill` |
+| A worker without a helmet or safety vest | `ppe` |
+| A person lying on the ground (fell or fainted) | `man_down` |
+| A spill on the floor | `spill` |
 | Fire or smoke | `fire_smoke` |
-| Someone working at height without a harness | `worker_at_height` |
+| Someone working up high without a safety harness | `worker_at_height` |
 | Too many people in one place | `crowd` |
 | Mess left in an area that must stay clear | `housekeeping` |
 | Movement where nobody should be | `motion` |
 
-## 2. How the pieces fit together
+## 2. How the parts work together
 
 ```
-  Cameras ──video──▶ Camera computer ──alerts + photos──▶ Hub ──alerts──▶ CampNeuron
-                     (a Jetson, one per                  (one central        (the camp's main
-                      ~16 cameras)                         computer)           system)
+  Cameras ──video──▶ Camera computer ──warnings + photos──▶ Main computer ──warnings──▶ CampNeuron
+                     (one for about                          (the "hub")                 (the camp's own
+                      16 cameras)                                                         system)
                           │
-                          └──hard questions──▶ "Second opinion" AI
-                                               (is that fire? is the harness on?)
+                          └──hard questions──▶ Helper AI
+                                               ("is that fire?" "is the harness on?")
 ```
 
-- **Camera computer** (also called the *node*; code in `node/`). It is a small AI computer called a **Jetson**. It
-  watches the cameras, spots problems and sends alerts. It only runs on a Jetson, because it needs NVIDIA's
-  video-AI software.
-- **Second-opinion AI** (also called the *VLM*). It is a bigger AI that looks at a photo and answers a question
-  like "is there fire?". For testing, we use a **stand-in** that always gives the same answer
-  (`tools/bench/standin_vlm.py`).
-- **Hub** (code in `hub/`). It collects every alert, groups related alerts into one **incident**, shows them on a
-  web page, notices when a camera computer stops working, and passes alerts on to CampNeuron. It runs on any
-  computer that has Docker.
-- **CampNeuron** is the camp's main system, which another team builds. The hub hands alerts over through a
-  message queue called **Kafka** (`safety.alerts`). During testing, the hub runs its own Kafka.
+There are four parts:
 
-Settings travel the other way. Each camera computer asks the hub which cameras to watch and what to look for. Those
-settings are files in `hub/configs/`, one per camera computer.
+- **Camera computer.** A small computer made for AI, called a **Jetson**. It watches the cameras, spots problems
+  and sends warnings. This program is the **vision pipeline**. It only works on a Jetson. Its code is in the
+  `node/` folder.
+- **Helper AI.** A bigger AI that looks at one photo and answers a question, like "is there fire?". For testing,
+  we use a **pretend helper** that always gives the same answer.
+- **Main computer (the "hub").** It collects every warning and joins warnings about the same event into one
+  **case**: for example, one person standing at a height for a minute is one case, not ten warnings. It shows
+  open cases on a web page. It notices when a camera computer stops working. And it passes the warnings on to
+  CampNeuron. Its code is in the `hub/` folder.
+- **CampNeuron.** The camp's own system, built by another team. It decides who gets told about each warning.
+
+Instructions travel the other way too. Each camera computer asks the main computer: "which cameras should I
+watch, and what should I look for?" The answers are kept in the `hub/configs/` folder, one file per camera
+computer.
 
 ## 3. What is in each folder
 
 | Folder | What is in it |
 | --- | --- |
-| `node/` | The camera computer's program. `main.py` starts it; `worker.py` runs the plugins; `vlm.py` asks the second-opinion AI. |
-| `node/video/` | Reads the cameras, runs the AI models on each frame, and sends what they find to the right plugin |
-| `node/plugins/` | One file for each thing it looks for (`ppe.py`, `man_down.py`, `spill.py`, …) |
-| `node/delivery/` | Keeps every alert safe on disk until the hub has it, then sends it (with its photo) |
-| `node/monitoring/` | Checks the program is healthy: dead cameras, frozen loops, memory, health reports to the hub |
-| `node/settings/` | Reads the settings from the hub: which cameras, which rules, when each one is active |
-| `hub/` | The hub: its program (`app/`), its tests and its settings (`.env`) |
-| `hub/configs/` | The settings for each camera computer (`pilot-01.yaml`, …) |
-| `tests/` | Tests for the camera computer's program. They run on any PC, with no cameras or GPU. |
-| `tools/` | Helper scripts: run tests, set up a Jetson, back up the hub |
-| `tools/bench/` | The test bench: fake cameras and the stand-in AI |
-| `tools/lab/` | Tuning helpers: record what the AI sees in a video, replay it through one plugin |
-| `config/` | Settings for the AI models |
-| `parsers/` | Small C++ helpers that read the AI models' output |
-| `deploy/docker/` | Recipe for packaging the camera computer's program (Docker image), and its version (`.env`) |
-| `deploy/k8s/` | Start files for Kubernetes (running many Jetsons from one place) |
-| `deploy/systemd/` | Services that start things when a Jetson boots (fake cameras, stand-in AI, full-speed clocks) |
-| `docs/` | `guidebook.md`: setting up a full site with several Jetsons |
+| `node/` | The vision pipeline: the camera computer's program |
+| `node/video/` | Reads the cameras and looks at each picture |
+| `node/plugins/` | One file for each thing it looks for (helmet, fire, …) |
+| `node/delivery/` | Saves every warning safely, then sends it to the main computer |
+| `node/monitoring/` | Checks the program is working: broken cameras, freezes, memory |
+| `node/settings/` | Reads the instructions from the main computer |
+| `hub/` | The main computer's program |
+| `hub/configs/` | The instructions for each camera computer |
+| `tests/` | Checks for the vision pipeline. They run on any computer. |
+| `tools/` | Ready-made scripts: run the checks, set up a Jetson, back up the main computer |
+| `tools/bench/` | The pretend cameras and the pretend helper AI, for testing |
+| `tools/lab/` | Tools for fine-tuning: record what the AI sees, then play it back |
+| `config/` | Settings for the AI |
+| `parsers/` | Small pieces of code that help read the AI's answers |
+| `deploy/docker/` | Instructions for packing the vision pipeline into Docker (Part B) |
+| `deploy/k8s/` | Instructions for running it with K3s (Part C) |
+| `deploy/systemd/` | Small files that start things by themselves when a Jetson switches on |
+| `docs/` | More guides: `guidebook.md` (a real camp with many Jetsons) and `maintainers.md` (technical notes) |
 
 ---
 
-## 4. How to test it: three levels
+## 4. Before you start
 
-Do the levels **in order**. Each one ends with **Done when**: do not move on until that is true.
+**There are three parts. Each one is a different way to run the vision pipeline:**
 
-| Level | What it proves | Needs | Time |
+| Part | What you do | What you need | Time |
 | --- | --- | --- | --- |
-| **1** | The program's logic is correct | Any Linux PC | 15 min |
-| **2** | The hub receives, stores and forwards alerts | Any Linux PC with Docker | 20 min |
-| **3** | The whole system works with (fake) cameras | A Jetson (ask the team lead which one) | 1–2 hours |
+| **A. Test the vision pipeline** | Run its checks, start the main computer, then run the vision pipeline directly on a Jetson | A Linux computer, then a Jetson | 2–3 hours |
+| **B. Put it in Docker** | Pack the vision pipeline into a sealed box (Docker) and test it that way | The same Jetson, after Part A | 1 hour |
+| **C. Move it to K3s** | Let K3s start it, watch it and restart it, and test it that way | The same Jetson, after Part B | 1 hour |
 
-How to read the commands:
+Do them **in order**: each part uses things set up in the part before. Each step ends with **"Done when"**.
+Don't move on until that is true.
 
-- Grey boxes are commands. Copy them, paste them into a terminal, press Enter.
-- Text like `<this>` means: put in your own value.
-- All commands start in the project folder (`cd ~/vision-pipeline`) unless the box says otherwise.
+> **Ask the team lead first** which Jetson to use. **Never use the pilot Jetson (pilot-01) without asking.** It
+> runs live tests, and a second copy of the program there would break them.
 
-### Level 0: get the project
+How to use the commands below:
 
-The project is on GitHub. If the command asks for a login, ask the team lead to give your GitHub account access.
+- Open a **terminal** (the window where you type commands).
+- The grey boxes are commands. Copy one box, paste it into the terminal, and press Enter.
+- Text like `<this>` means: type your own value there.
+- Unless a box says otherwise, start in the project folder: `cd ~/vision-pipeline`
+
+**Download the project.** It is stored on GitHub, a website for sharing code. If it asks you to log in, ask the
+team lead to give you access.
 
 ```bash
 git clone https://github.com/meghap-cpu/Vision_AI_Pipeline.git ~/vision-pipeline
 cd ~/vision-pipeline
 ```
 
+**Get these from the team lead** (you need them from Part A, step A3):
+- the test video `test_clip.mp4`
+- the AI files `trt-10.3.0.26.tar.gz` and `trt-10.3.0.26.sha256` (in the team Drive folder `vision-models`)
+
 ---
 
-### Level 1: run the tests (any Linux PC)
+## Part A: test the vision pipeline
 
-There are 26 tests. Each one feeds made-up detections (for example "a person, no helmet, 12 seconds") to one part
-of the program and checks it reacts correctly. They need no cameras and no GPU.
+### A1. Run the checks (any Linux computer)
 
-1. Install Python's tools, and make a private Python folder for this project so nothing on your PC changes:
+There are 26 checks. Each one gives the vision pipeline a made-up situation, for example "a person without a
+helmet for 12 seconds", and checks that it reacts the right way. No cameras are needed.
+
+1. Install what the checks need. This puts everything in one folder inside the project (`.venv`), so nothing
+   else on your computer changes:
 
 ```bash
 sudo apt install -y python3-venv
@@ -112,34 +127,34 @@ python3 -m venv .venv
 .venv/bin/pip install numpy pyyaml opencv-python-headless
 ```
 
-2. Run all tests:
+2. Run all the checks:
 
 ```bash
 PY=.venv/bin/python tools/run_tests.sh
 ```
 
-(On a Jetson, the system Python already has everything, so plain `tools/run_tests.sh` works.)
+(On a Jetson, everything is already installed, so just type `tools/run_tests.sh`.)
 
 **Done when:** the last line says `=== 26/26 passed`.
 
-If one says `FAIL`, the line shows the reason, and the full output is in the log folder named at the top
-(`/tmp/tests_…/<test name>.log`).
+If a line says `FAIL`, it shows the reason. The full details are in the folder named at the top of the output.
 
----
+### A2. Start the main computer and send it pretend warnings (any Linux computer)
 
-### Level 2: run the hub and send it fake alerts (any Linux PC with Docker)
+The main computer's program always runs inside Docker, a free tool that runs a program inside a sealed box with
+everything it needs. (Part B does the same for the vision pipeline.)
 
-1. **Install Docker** (skip if `docker compose version` already works):
+1. **Install Docker.** Skip this if `docker compose version` already works.
 
 ```bash
 sudo apt install -y docker.io docker-compose-v2
 sudo usermod -aG docker $USER
 ```
 
-Then **log out and log in again** (needed once, so you can use Docker without `sudo`).
+Then **log out of your computer and log back in**. You only need to do this once.
 
-2. **Make the hub's settings file.** It holds a password, so it is never in Git. These commands make one with a
-   random password:
+2. **Make the main computer's settings file.** It holds a password, so it is never shared. These commands make
+   one with a random password:
 
 ```bash
 cd ~/vision-pipeline/hub
@@ -148,40 +163,40 @@ sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
 sed -i "s|^HUB_PUBLIC_URL=.*|HUB_PUBLIC_URL=http://localhost:8100|" .env
 ```
 
-3. **Start the hub.** It starts 3 parts: the hub program, its database (Postgres) and its own Kafka. The first
-   start downloads them (a few minutes).
+3. **Start the main computer's program.** The first time, it downloads what it needs (a few minutes).
 
 ```bash
 docker compose up -d --build
 curl http://localhost:8100/health
 ```
 
-**Done when** it answers `{"status":"ok","database":"ok"}`. (Right after starting, wait 30 seconds and try again.)
+**Done when** it answers `{"status":"ok","database":"ok"}`. If it doesn't answer at first, wait 30 seconds and
+run the `curl` line again.
 
-4. **Send fake alerts.** This script pretends to be a camera computer and sends a short story: someone at height
-   without a harness (it gets worse, then ends), a fire, a crowd that comes and goes, and a camera that goes
-   offline. Then it checks what the hub did with them.
+4. **Send pretend warnings.** This script pretends to be a camera computer. It sends a short story: someone up
+   high without a harness (it gets worse, then ends), a fire, a crowd that forms and leaves, and a camera that
+   stops working. Then it checks what the main computer did with them.
 
 ```bash
 cd ~/vision-pipeline
 .venv/bin/python tools/hub_smoke_test.py
 ```
 
-**Done when** you see `True` on lines 1, 3, 4 and 6, and line 5 says `['fire_smoke', 'health']`. What each line
-checks:
+**Done when** lines 1, 3, 4 and 6 say `True`, and line 5 says `['fire_smoke', 'health']`. What each line means:
 
-| Line | It checks |
+| Line | What it checks |
 | --- | --- |
-| 1. delivered | All 7 alerts reached the hub |
-| 3. escalation kept as one incident | Three alerts about the same person became **one** incident, not three |
-| 4. snapshot served | The photo was saved and can be opened |
-| 5. still open | Only the problems that never ended (fire, camera offline) are still open |
-| 6. no duplicates | Sending the same alerts twice (as after a network hiccup) does not double them |
+| 1 | All 7 warnings arrived |
+| 3 | The 3 warnings about the same person became **one** case, not three |
+| 4 | The photo was saved and can be opened |
+| 5 | Only the problems that never ended (the fire, the broken camera) are still open |
+| 6 | Sending the same warnings twice (as happens when the network drops) doesn't count them twice |
 
-5. **Look at it.** Open `http://localhost:8100/` in a browser. You see the open incidents with their photos. The
-   **Close** button marks one as reviewed.
+5. **Look at it.** Open `http://localhost:8100/` in a web browser. You see the open cases with their photos. The
+   **Close** button marks one as checked by a person.
 
-6. **See what CampNeuron would receive.** This shows the first 5 alerts the hub passed on (press Ctrl+C to stop):
+6. **See what CampNeuron would receive.** This shows the first 5 warnings that were passed on (press Ctrl+C to
+   stop):
 
 ```bash
 cd ~/vision-pipeline/hub
@@ -189,48 +204,40 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-s
   --topic safety.alerts --from-beginning --max-messages 5
 ```
 
-**Done when:** you see lines starting with `{"rule": ...` that include a `snapshot` link.
+**Done when:** you see lines that start with `{"rule": ...` and include a `snapshot` link to the photo.
 
-7. **Run the hub's own tests.** They use a separate scratch database, never the real one:
+7. **Run the main computer's own checks.** They use a separate practice copy of the records, never the real
+   ones:
 
 ```bash
 cd ~/vision-pipeline
 PY=.venv/bin/python tools/run_tests.sh --hub
 ```
 
-**Done when:** the last line says `passed` with no `FAILED`.
+**Done when:** the last line says `passed`, and nowhere says `FAILED`.
 
-To stop the hub: `cd hub && docker compose stop`. To start it again: `docker compose up -d`.
+To stop the main computer's program: `cd hub && docker compose stop`. To start it again: `docker compose up -d`.
 
----
+### A3. Run the vision pipeline on a Jetson, with pretend cameras
 
-### Level 3: the whole system on a Jetson, with fake cameras
+From here on, work **on the Jetson**. One Jetson does everything: it is the main computer, the pretend helper
+AI, 16 pretend cameras (one recorded video, played over and over) and the camera computer.
 
-> **Ask the team lead first** which Jetson to use. **Never use the pilot Jetson (pilot-01) without asking:** it
-> runs live tests, and starting a second copy there breaks them.
-
-On this test bench, one Jetson does everything: hub, stand-in AI, 16 fake cameras (a recorded video played in a
-loop) and the camera computer.
-
-You need from the team lead:
-- the test video `test_clip.mp4`
-- the AI model files `trt-10.3.0.26.tar.gz` and `trt-10.3.0.26.sha256` (team Drive folder `vision-models`)
-
-1. **Check the Jetson.** This only reports and changes nothing. It must say JetPack 6 (`L4T 36…`) and DeepStream
-   7.1. Other "to do" lines are fine: later steps fix them.
+1. **Check the Jetson.** This only looks; it changes nothing. It must say `L4T 36…` and `DeepStream 7.1` (the
+   versions of NVIDIA's software this needs). Lines that say "to do" are fine: the next steps take care of them.
 
 ```bash
-tools/install_node.sh --check --container
+tools/install_node.sh --check
 ```
 
-2. **Run the tests** (Level 1, using `tools/run_tests.sh` without `PY=`), then **start the hub** (Level 2, steps
-   2–3). In `hub/.env`, also add this line, so the live page follows camera `cam08`:
+2. **Run the checks and start the main computer** on the Jetson: A1 step 2 (just type `tools/run_tests.sh`), then
+   A2 steps 1–3. Then add this line to the main computer's settings, so its live page follows camera `cam08`:
 
 ```bash
 echo "DEMO_CAMERA=cam08" >> hub/.env && (cd hub && docker compose up -d)
 ```
 
-3. **Start the stand-in AI** on ports 8001 (main) and 8002 (backup):
+3. **Start the pretend helper AI.** Two copies run: a main one and a backup.
 
 ```bash
 sed "s/VP_USER/$USER/g" deploy/systemd/vp-standin-vlm@.service | sudo tee /etc/systemd/system/vp-standin-vlm@.service >/dev/null
@@ -238,9 +245,9 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now vp-standin-vlm@8001 vp-standin-vlm@8002
 ```
 
-4. **Start the 16 fake cameras.** Put the video at `~/Videos/vision-pipeline/test_clip.mp4`, and the `mediamtx`
-   program (download the `linux_arm64` file from https://github.com/bluenviron/mediamtx/releases) unpacked in
-   `~/mediamtx`. Then:
+4. **Start the 16 pretend cameras.** Put the video at `~/Videos/vision-pipeline/test_clip.mp4`. Download the
+   free video-sharing program **mediamtx** (the file ending in `linux_arm64` from
+   https://github.com/bluenviron/mediamtx/releases) and unpack it into `~/mediamtx`. Then:
 
 ```bash
 sudo apt install -y ffmpeg
@@ -249,76 +256,257 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now vp-test-cameras
 ```
 
-**Done when** `pgrep -fc 'rtsp://127.0.0.1:8554/cam'` shows `16`.
+**Done when** this shows `16`: `pgrep -fc 'rtsp://127.0.0.1:8554/cam'`
 
-5. **Put the AI model files in place:**
+5. **Unpack the AI files** into your home folder, after checking the download is not damaged:
 
 ```bash
 sha256sum -c trt-10.3.0.26.sha256     # must say OK
-sudo mkdir -p /var/lib/vision/models
-sudo tar -C /var/lib/vision/models -xzf trt-10.3.0.26.tar.gz
+mkdir -p ~/vision-models && tar -C ~/vision-models -xzf trt-10.3.0.26.tar.gz
 ```
 
-6. **Write the camera computer's settings.** We copy the pilot's file, give it the name `test-01` and point it at
-   this Jetson (`127.0.0.1` means "this same machine"):
+6. **Write the instructions for the camera computer.** We copy the pilot's file, name the copy `test-01`, and
+   point it at this Jetson (`127.0.0.1` means "this same computer"):
 
 ```bash
 sed -e 's/^node_id: pilot-01/node_id: test-01/' -e 's/192\.168\.0\.117/127.0.0.1/g' \
     hub/configs/pilot-01.yaml > hub/configs/test-01.yaml
 ```
 
-What each fake camera looks for in this file:
+What each pretend camera looks for:
 
 | Camera | Looks for |
 | --- | --- |
 | cam01 | movement |
-| cam03 | crowd |
-| cam05 | mess, spill |
+| cam03 | a crowd |
+| cam05 | mess, spills |
 | cam08 | helmet and vest |
-| cam09 | person lying down |
-| cam11 | fire and smoke (asks the stand-in AI) |
-| cam13 | working at height (asks the stand-in AI) |
-| realcam | a real camera on the office network. On the test bench it shows as **offline**; that is expected. |
+| cam09 | a person lying down |
+| cam11 | fire and smoke (asks the helper AI) |
+| cam13 | working up high (asks the helper AI) |
+| realcam | a real camera in the office. Here it shows as **offline**. That is expected. |
 
-7. **Set up and start the camera computer.** This packages the program, writes down the computer's name and hub,
-   runs the tests again and starts it. The first time takes a while (about 20–60 minutes).
+7. **Set up the vision pipeline on the Jetson.** This installs what it needs, prepares the AI for this exact
+   Jetson (about **45 minutes** the first time), tells it its name and where the main computer is, and runs the
+   checks again:
+
+```bash
+tools/install_node.sh --node-id test-01 --hub http://127.0.0.1:8100 --onnx ~/vision-models/trt-10.3.0.26
+```
+
+**Done when** it ends with `done: this jetson is set up like the pilot`.
+
+8. **Start it:**
+
+```bash
+sudo systemctl start vision-node
+journalctl -u vision-node -f        # its messages, live; press Ctrl+C to stop watching
+```
+
+**Done when** the messages show `settings from: hub` and then `starting 8 cameras`.
+
+9. **Watch it work.** Open these in a web browser. From another computer, use the Jetson's network address
+   instead of `localhost`.
+
+- `http://localhost:8100/` shows open cases with photos. New ones keep coming, because the video repeats and
+  shows the same people again and again.
+- `http://localhost:8100/demo` shows the camera computer `test-01` as **UP**, and the latest warnings from cam08.
+
+**Done when:** new cases keep appearing, with photos.
+
+### A4. Try to break it
+
+Do these one at a time. Each one shows the system copes with a real-life problem. You will do the same tests
+again in Parts B and C; only the commands to **stop** and **start** the vision pipeline change.
+
+| Test | Do this | What should happen |
+| --- | --- | --- |
+| **Pretend fire** | `echo '{"fire": true, "smoke": true}' > /tmp/standin_vlm.json` | Within a minute, a **fire_smoke** case for cam11 (Kitchen). To undo: `rm /tmp/standin_vlm.json` |
+| **Missing harness** | `echo '{"harness": false, "helmet": true, "vest": true, "harness_confidence": "high", "helmet_confidence": "high", "vest_confidence": "high"}' > /tmp/standin_vlm.json` | A **critical** worker_at_height case for cam13 when someone is in the high area. To undo: `rm /tmp/standin_vlm.json` |
+| **A camera breaks** | `pkill -f '8554/cam3$'` | Within about 30 seconds, a **camera_offline** warning for cam03. Turn it back on with `tools/bench/start_test_cameras.sh 16`: you get **camera_online**. |
+| **Main computer goes down: nothing is lost** | `cd hub && docker compose stop api-dashboard`, wait 2 minutes, then `docker compose start api-dashboard` | No warnings are lost. The vision pipeline keeps them and sends them all once the main computer is back. |
+| **The vision pipeline stops** | `sudo systemctl stop vision-node` | After about 2 minutes, the `/demo` page shows it **DOWN** and a **node_down** case appears. Start it again: `sudo systemctl start vision-node` |
+| **Change an instruction while it runs** | In `hub/configs/test-01.yaml`, change `min_people: 3` (cam03) to `min_people: 1`, and save | Within a minute, the vision pipeline picks up the change and restarts by itself. An instruction with a mistake is **refused**, and the old ones stay. |
+
+**Before Part B, switch this way of running off**, so two copies never watch the same cameras:
+
+```bash
+sudo systemctl disable --now vision-node
+```
+
+---
+
+## Part B: put the vision pipeline in Docker
+
+Instead of installing everything on the Jetson, we pack the vision pipeline and everything it needs into one
+sealed box, called an **image**. Every Jetson then runs the exact same box. Two files describe it:
+
+- `deploy/docker/Dockerfile.jetson`: the recipe for the box. Building it also runs all 26 checks inside the box;
+  if one fails, the box is not made.
+- `deploy/docker/compose.node.yaml`: how to start the box: with the Jetson's graphics chip, on the Jetson's
+  network, and restarted by itself if it stops.
+
+The version number of the box is in `deploy/docker/.env` (`VERSION=0.10.0`).
+
+You need from Part A: the main computer, the pretend helper AI, the pretend cameras and the `test-01`
+instructions (A3 steps 2, 3, 4 and 6), all still running.
+
+### B1. Check the Jetson is ready for Docker
+
+```bash
+tools/install_node.sh --check --container
+```
+
+It must show `docker compose`, `in the docker group` and `docker default runtime: nvidia`. If the last one is
+missing, ask the team lead: Docker must be set up to use the Jetson's graphics chip.
+
+### B2. Put the AI files in place
+
+The box reads the AI files from a fixed folder on the Jetson:
+
+```bash
+sudo mkdir -p /var/lib/vision/models
+sudo tar -C /var/lib/vision/models -xzf trt-10.3.0.26.tar.gz
+```
+
+**Done when** `ls /var/lib/vision/models/trt-10.3.0.26` lists files ending in `.onnx` and `.engine`.
+
+### B3. Build the box and start it
+
+This builds the box (about 15 minutes the first time), runs the checks inside it, tells it its name and where
+the main computer is, and starts it:
 
 ```bash
 tools/install_node.sh --container --node-id test-01 --hub http://127.0.0.1:8100 --start
 ```
 
-**Done when** it ends with `done: this jetson is set up like the pilot`, and this shows `settings from: hub` and
-`starting`:
+**Done when** it ends with `done: this jetson is set up like the pilot`, and then:
 
 ```bash
+docker ps --filter name=vision-node        # STATUS must say "healthy" (after up to 5 minutes)
 docker logs docker-vision-node-1 2>&1 | grep -E "settings from|starting"
 ```
 
-8. **Watch it work.** Open these in a browser (use the Jetson's address if you are on another computer):
+shows `settings from: hub` and `starting 8 cameras`. The `/demo` page shows `test-01` as **UP** again, with the
+new version number.
 
-- `http://<jetson-address>:8100/` shows open incidents with photos. New ones keep appearing: the video loops, so
-  it shows people over and over.
-- `http://<jetson-address>:8100/demo` shows the camera computer as **UP** and the latest alerts from cam08.
+### B4. Try to break it
 
-**Done when:** new incidents keep appearing, with photos.
-
-#### Level 3 tests: try to break it
-
-Do these one at a time. Each one proves the system copes with a real problem.
+Do the tests from **A4** again. Only these two commands change:
 
 | Test | Do this | What should happen |
 | --- | --- | --- |
-| **Fake fire** | `echo '{"fire": true, "smoke": true}' > /tmp/standin_vlm.json` | Within a minute a **fire_smoke** incident on cam11 (Kitchen). Undo: `rm /tmp/standin_vlm.json` |
-| **Missing harness** | `echo '{"harness": false, "helmet": true, "vest": true, "harness_confidence": "high", "helmet_confidence": "high", "vest_confidence": "high"}' > /tmp/standin_vlm.json` | A **critical** worker_at_height incident on cam13 when someone is in the zone. Undo: `rm /tmp/standin_vlm.json` |
-| **Camera breaks** | `pkill -f '8554/cam3$'` | Within about 30 seconds, a **camera_offline** alert for cam03. Restart it with `tools/bench/start_test_cameras.sh 16`, and it reports **camera_online**. |
-| **Hub goes down, nothing lost** | `cd hub && docker compose stop api-dashboard`, wait 2 minutes, then `docker compose start api-dashboard` | No alerts are lost. The camera computer kept them and sends them all once the hub is back. Incidents from those 2 minutes appear. |
-| **Camera computer dies** | `docker compose -f deploy/docker/compose.node.yaml stop` | After about 2 minutes, `/demo` shows it **DOWN** and a **node_down** incident appears. Start it again with `docker compose -f deploy/docker/compose.node.yaml up -d` (**always** restart it: a stopped one stays stopped, even after a reboot). |
-| **Change a setting live** | In `hub/configs/test-01.yaml`, change `min_people: 3` (cam03) to `min_people: 1` and save | The camera computer picks up the new settings and restarts by itself within a minute (`docker logs -f docker-vision-node-1`). A setting with a mistake is **refused** and the old ones stay. |
+| **The vision pipeline stops** | `docker compose -f deploy/docker/compose.node.yaml stop` | After about 2 minutes, `/demo` shows it **DOWN** and a **node_down** case appears. Start it again: `docker compose -f deploy/docker/compose.node.yaml up -d`. **Always** start it again: once stopped by hand, it stays stopped, even after the Jetson restarts. |
+| **The Jetson restarts** | `sudo reboot`, then wait 3 minutes | The box starts again by itself, and `/demo` shows **UP** |
 
-When you are done, turn the test bench off:
+### B5. Make a new version
+
+When the code changes, make a new box like this:
+
+1. In `deploy/docker/.env`, raise the number, for example `VERSION=0.10.0` to `VERSION=0.10.1`.
+2. Save the change in Git (`git commit`).
+3. Build, check and start it:
+
+```bash
+tools/release.sh --deploy
+```
+
+It refuses to build if a check fails, if the code has unsaved changes, or if that version number was already
+used. To go back to the old version: put the old number back in `deploy/docker/.env`, then run
+`docker compose -f deploy/docker/compose.node.yaml up -d`.
+
+**Before Part C, switch the Docker way off**, so two copies never watch the same cameras:
 
 ```bash
 docker compose -f deploy/docker/compose.node.yaml down
+```
+
+---
+
+## Part C: move the vision pipeline to K3s
+
+**K3s** is a free tool that runs boxes (like the one from Part B) on one or many Jetsons, from one place. It
+starts each box on the right Jetson, checks every 30 seconds that it is still working, and restarts it if it
+freezes. With many Jetsons, you control all of them from one computer.
+
+Here we try it on **one** Jetson. For a real camp with many Jetsons, follow `docs/guidebook.md` after this.
+
+The file that tells K3s what to run is `deploy/k8s/pilot-02.yaml`. We copy it for this Jetson.
+
+You need from Parts A and B: the main computer, the pretend helper AI, the pretend cameras, the `test-01`
+instructions, the AI files in `/var/lib/vision/models`, and the box `local/vision-pipeline:0.10.0` (check with
+`docker image ls local/vision-pipeline`).
+
+### C1. Install K3s
+
+```bash
+sudo mkdir -p /etc/rancher/k3s
+printf 'node-name: %s\ndisable: [traefik, servicelb]\n' "$(hostname)" | sudo tee /etc/rancher/k3s/config.yaml
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.2+k3s1 sh -
+```
+
+**Done when** `sudo kubectl get nodes` shows this Jetson as `Ready`, and `sudo kubectl get runtimeclass` lists
+`nvidia` (K3s found the Jetson's graphics chip).
+
+### C2. Give K3s the box
+
+K3s keeps its own store of boxes, separate from Docker's. Copy the box from Part B into it:
+
+```bash
+docker save local/vision-pipeline:0.10.0 | sudo k3s ctr images import -
+```
+
+**Done when** `sudo k3s ctr images ls | grep vision-pipeline` shows `0.10.0`.
+
+### C3. Write the start file for this Jetson
+
+This copies the pilot's start file and changes it to: this Jetson's name, the name `test-01`, the box you just
+gave K3s, and the main computer on this same Jetson:
+
+```bash
+sed -e 's#192.168.0.117:5000/vision-pipeline#local/vision-pipeline#' -e 's/pilot-02/test-01/g' \
+    -e "s/jetson2/$(hostname)/g" -e 's/192\.168\.0\.117/127.0.0.1/g' \
+    deploy/k8s/pilot-02.yaml > deploy/k8s/test-01.yaml
+sudo mkdir -p /var/lib/vision/test-01/data      # where it keeps its warnings and photos
+```
+
+### C4. Start it
+
+```bash
+sudo kubectl apply -f deploy/k8s/test-01.yaml
+sudo kubectl rollout status deploy/pipeline-test-01 -n vision --timeout=600s
+```
+
+**Done when** it says `successfully rolled out`, and this shows `settings from: hub` and `starting 8 cameras`:
+
+```bash
+sudo kubectl logs -n vision deploy/pipeline-test-01 | grep -E "settings from|starting"
+```
+
+The `/demo` page shows `test-01` as **UP** again.
+
+### C5. Try to break it
+
+Do the tests from **A4** again, plus these, which show what K3s adds:
+
+| Test | Do this | What should happen |
+| --- | --- | --- |
+| **The box is deleted** | `sudo kubectl delete pod -n vision -l node=test-01` | K3s starts a new one by itself within seconds. `sudo kubectl get pods -n vision` shows a new name. |
+| **The vision pipeline stops** | `sudo kubectl scale deploy/pipeline-test-01 -n vision --replicas=0` | After about 2 minutes, `/demo` shows it **DOWN** and a **node_down** case appears. Start it again: `sudo kubectl scale deploy/pipeline-test-01 -n vision --replicas=1` |
+| **The Jetson restarts** | `sudo reboot`, then wait 5 minutes | K3s starts the box again by itself, and `/demo` shows **UP** |
+| **Change an instruction while it runs** | As in A4 | It restarts by itself to use the new instruction. In `sudo kubectl get pods -n vision`, the `RESTARTS` number goes up by 1. That is expected. |
+
+### C6. Switch it off
+
+```bash
+sudo kubectl delete -f deploy/k8s/test-01.yaml
+```
+
+To remove K3s from this Jetson completely: `/usr/local/bin/k3s-uninstall.sh`
+
+When you're finished with everything, switch off the pretend cameras, the helper AI and the main computer:
+
+```bash
 sudo systemctl disable --now vp-test-cameras vp-standin-vlm@8001 vp-standin-vlm@8002
 (cd hub && docker compose stop)
 ```
@@ -329,71 +517,39 @@ sudo systemctl disable --now vp-test-cameras vp-standin-vlm@8001 vp-standin-vlm@
 
 | You see | Do this |
 | --- | --- |
-| `permission denied` with any `docker` command | You skipped the log out and log in after installing Docker (Level 2, step 1) |
-| `set POSTGRES_PASSWORD in hub/.env` | The hub's settings file is missing or empty: redo Level 2, step 2 |
-| `curl: (7) Failed to connect` to port 8100 | The hub is not running, or is still starting. Wait 30 s. Then look: `cd hub && docker compose ps` and `docker compose logs --tail 30 api-dashboard` |
-| Hub keeps restarting; its log says `column ... does not exist` | This PC has a hub database from an older version. **On your own test PC only**, wipe it with `cd hub && docker compose down -v` (deletes all hub data), then `docker compose up -d`. Never do this on the pilot or a real site. |
-| Port 8100 already in use | Another hub is running already: `docker ps` shows which one |
-| A test says `FAIL` | Read its log: the path is at the top of the test output |
-| No incidents on the Jetson | Check the fake cameras (`pgrep -fc 'rtsp://127.0.0.1:8554/cam'` must be 16) and the camera computer's log (`docker logs --tail 50 docker-vision-node-1`) |
-| Disk full on the Jetson | Every rebuild leaves the old 5 GB package behind: `docker image prune -f` |
+| `permission denied` when you run `docker` | You didn't log out and back in after installing Docker (A2, step 1) |
+| `set POSTGRES_PASSWORD in hub/.env` | The main computer's settings file is missing or empty. Do A2, step 2 again. |
+| `curl: (7) Failed to connect` | The main computer's program isn't running, or is still starting. Wait 30 seconds. If it still fails, see what's wrong with `cd hub && docker compose ps` and `docker compose logs --tail 30 api-dashboard` |
+| The main computer keeps restarting, and its messages say `column ... does not exist` | This computer has old records from an earlier version. **On your own test computer only**, wipe them with `cd hub && docker compose down -v` (this deletes everything the main computer saved), then `docker compose up -d`. Never do this on the pilot or at a real camp. |
+| `port 8100 already in use` | Another copy is already running. `docker ps` shows which one. |
+| A check says `FAIL` | Read its details: the folder is named at the top of the check's output. |
+| No cases appear on the Jetson | Check the pretend cameras: `pgrep -fc 'rtsp://127.0.0.1:8554/cam'` must show 16. Then read the vision pipeline's messages (Part A: `journalctl -u vision-node -n 50`; Part B: `docker logs --tail 50 docker-vision-node-1`; Part C: `sudo kubectl logs -n vision deploy/pipeline-test-01 --tail 50`) |
+| Two copies are running (every warning arrives twice) | Only one way may run at a time. Switch off the others: see the end of A4 and of B5. |
+| Part C: the box stays at `ContainerCreating` or `Pending` | `sudo kubectl describe pod -n vision -l node=test-01` and read the last lines. Usually a missing folder (C3) or a box K3s doesn't have (C2). |
+| The Jetson's disk is full | Each rebuild leaves the old 5 GB box behind. Remove old ones with `docker image prune -f` |
 
-Still stuck? Write down what you ran and the last 20 lines of output, then ask.
+Still stuck? Write down what you typed and copy the last 20 lines it printed, then ask.
 
 ## 6. Words you will see
 
-| Word | Meaning |
+| Word | What it means |
 | --- | --- |
-| Jetson | A small NVIDIA computer made for AI. The camera computers are Jetsons. |
-| Node | A camera computer (`pilot-01`, `test-01`, …) |
-| Hub | The central computer that collects alerts |
-| Incident | A group of alerts about one situation, from start to end (for example 3 alerts about one person at height) |
-| Use case / plugin | One thing the system looks for (helmet, fire, …). One file each in `node/plugins/`. |
-| VLM | The "second opinion" AI that answers questions about a photo |
-| Stand-in | A fake version of something, for testing (fake cameras, fake AI) |
-| Kafka | The message queue the hub uses to pass alerts to CampNeuron |
-| Docker / container | A tool that runs a program in a sealed box with everything it needs |
-| RTSP | The way cameras send live video over the network (`rtsp://…`) |
-| Engine | An AI model prepared for one exact type of Jetson. It cannot be copied to other kinds of computer. |
-| DeepStream | NVIDIA's software for running AI on video. It only runs on NVIDIA hardware. |
+| Jetson | A small computer made for AI. The camera computers are Jetsons. |
+| Vision pipeline | The camera computer's program: it watches the cameras and sends warnings |
+| Node | Another name for a camera computer (`pilot-01`, `test-01`, …) |
+| Hub | The main computer that collects every warning |
+| Alert | A warning |
+| Incident | A case: all the warnings about one event, from start to end |
+| Plugin / use case | One thing the system looks for, like helmets or fire |
+| VLM | The helper AI that answers questions about a photo |
+| Stand-in | A pretend version of something, for testing |
+| Docker | A tool that runs a program inside a sealed box, with everything it needs |
+| Image | The sealed box itself: the program plus everything it needs |
+| K3s | A tool that runs boxes on one or many computers and keeps them working |
+| Pod | K3s's name for one running box |
+| Terminal | The window where you type commands |
 
-## 7. Where to read more
+## 7. Want to know more?
 
-- [docs/guidebook.md](docs/guidebook.md): setting up a real site with several Jetsons
-
----
-
-## For maintainers
-
-Not in git, on each jetson: `/var/lib/vision/` (data, models + engines per TensorRT version, bootstrap.yaml).
-Test videos on the pilot: `~/Videos/vision-pipeline/`.
-
-### Kubernetes: the six answers
-
-Every K3s setting follows from these (handbook, Kubernetes 9). Decided 26 Nov, before any manifest.
-
-| Question | Node (`node/`, one per jetson) | Hub (api-dashboard + Postgres) |
-|---|---|---|
-| 1. Can two copies run at once? | **No.** Both would read the same cameras, send every alert twice and share one outbox. → `Recreate`, 1 replica | **No.** Its background jobs (node monitor, retention, Kafka publisher) would run twice. → `Recreate`, 1 replica each |
-| 2. Must it run on a specific machine? | **Yes.** Its cameras, its engines (built for that GPU and TensorRT) and its outbox are on that jetson. → `nodeSelector` on the hostname, one Deployment per jetson. Failover is the hub's job (node_down → another jetson takes the cameras), never K3s moving the pod | **Yes**, for Postgres: its data is on one disk. → `nodeSelector` on the hub machine |
-| 3. What does it write, and must it survive? | `/app/data` (outbox, photos, settings copies): **must survive** → `hostPath` `/var/lib/vision/data`, `type: Directory` (fails if missing instead of creating an empty one). Engines: `hostPath` `/var/lib/vision/models/trt-<TRT>`, read-only. Heartbeat: `emptyDir` `medium: Memory` on `/dev/shm` (also replaces `shm_size: 1gb`) | Postgres data: **must survive** → `hostPath` (or local PV), plus a nightly backup kept off the machine. Evidence photos: must survive → `hostPath`. Kafka: test only (CampNeuron's Kafka later) |
-| 4. What settings and secrets does it need? | `bootstrap.yaml` (who this jetson is) → ConfigMap per jetson. All other settings come from the hub over HTTP, not from K3s. Secrets: none yet (hub auth/TLS later → Secret) | Node settings (`hub/configs/*.yaml`) → ConfigMap (until CampNeuron sends them). `POSTGRES_PASSWORD` → Secret, never in Git |
-| 5. Does it receive requests? | **No**: it only sends (hub, VLM, cameras are pulled). → no Service. `hostNetwork: true` as today, so cameras and hub are reached exactly as from the host | **Yes**: nodes post events and health to :8100. → Service (NodePort 8100, or hostNetwork), readiness on `/health`. Postgres: internal Service only |
-| 6. How do we know it's alive; how long to start? | Liveness: `python3 -m node.monitoring.heartbeat` (heartbeat under 60 s old), every 30 s, 3 failures. Start-up: engines load in ~1–3 min → startup probe with the same command, up to 10 min. Exit 3 (new settings) counts as a crash in K3s: apply settings without exiting first | Liveness and readiness: `GET /health` (checks the database), start-up ~60 s |
-
-Also needed for the node: the NVIDIA runtime class (GPU), a stop grace of 60 s (`terminationGracePeriodSeconds`), resource requests, and an SSD first (K3s keeps its own copy of the 5.4 GB image and starts deleting images above ~85% disk; the pilot is at 81%).
-
-### Releasing node code
-
-Raise `VERSION` in `deploy/docker/.env`, commit, then `tools/release.sh --deploy`. It refuses uncommitted code, a version
-already released and any failing test (host, then inside the image's test stage); it tags the commit `node-v<VERSION>`.
-Rollback: set the previous `VERSION` in `deploy/docker/.env` and `docker compose -f deploy/docker/compose.node.yaml up -d`.
-
-### Quick start
-
-```bash
-tools/run_tests.sh                                            # node tests (~1 min)
-(cd hub && docker compose up -d)                              # hub first
-GIT_COMMIT=$(git describe --always --dirty) docker compose -f deploy/docker/compose.node.yaml up -d --build
-tools/install_node.sh --check --container                     # what a new jetson still needs
-```
+- [docs/guidebook.md](docs/guidebook.md): setting up a real camp with many Jetsons
+- [docs/maintainers.md](docs/maintainers.md): technical notes for the people who build and release the system
