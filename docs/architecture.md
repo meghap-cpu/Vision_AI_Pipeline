@@ -99,6 +99,138 @@ flowchart TD
    attach a photo of a different moment.
 8. **Uploader.** It sends events first, then photos on their own. A photo can never hold an alert back.
 
+## Code map: which file calls which
+
+Every arrow below is a real call or import in the code. Solid arrows are function calls inside one process,
+dotted arrows are queues between processes, and thick arrows go over the network (HTTP or Kafka). Paths are
+relative to `node/` and `hub/app/`.
+
+```mermaid
+flowchart LR
+  cams(("CCTV cameras"))
+  vlmsrv["VLM servers"]
+  kafka["Kafka"]
+  pg[("Postgres")]
+  op(("Operator"))
+  probes["Docker / K3s<br/>health check"]
+
+  subgraph core["node/"]
+    main["main.py<br/>start-up, probe, main loop"]
+    worker["worker.py<br/>one process per use case"]
+    vlm["vlm.py<br/>VLM client, main + backup"]
+  end
+
+  subgraph settingsg["node/settings/"]
+    remote["remote_config.py"]
+    settings["settings.py"]
+    rules["rules.py"]
+    schedule["schedule.py"]
+  end
+
+  subgraph video["node/video/"]
+    pipeline["pipeline.py"]
+    pconf["pipeline_config.py"]
+    router["router.py"]
+    pose["pose.py"]
+    pixels["pixels.py"]
+    snaps["snapshots.py"]
+  end
+
+  subgraph pluginsg["node/plugins/"]
+    registry["__init__.py<br/>REGISTRY"]
+    base["base.py<br/>Plugin, Frame, Obj, event"]
+    rulep["crowd · housekeeping · man_down<br/>motion · ppe · spill · test_plugin"]
+    vlmp["fire_smoke · worker_at_height"]
+  end
+
+  subgraph delivery["node/delivery/"]
+    outbox[("outbox.py<br/>SQLite")]
+    uploader["uploader.py"]
+    retention["retention.py"]
+  end
+
+  subgraph monitoring["node/monitoring/"]
+    health["health.py"]
+    version["version.py"]
+    heartbeat["heartbeat.py"]
+    watchdog["watchdog.py"]
+    vlmwatch["vlm_watch.py"]
+    supervisor["supervisor.py"]
+  end
+
+  subgraph hub["hub/app/"]
+    hmain["main.py<br/>FastAPI routes"]
+    failover["failover.py"]
+    bg["background.py<br/>Kafka publisher, node monitor, retention"]
+    fmt["alert_format.py"]
+    cfgs["configs/*.yaml"]
+  end
+
+  %% settings
+  main -->|"load_node(), watch(), mark_good()"| remote
+  remote -->|"from_dict(), load()"| settings
+  settings -->|"expand()"| rules
+  settings -->|"Schedule"| schedule
+  settings -->|"REGISTRY: known use cases"| registry
+  remote ==>|"GET /api/v1/nodes/{id}/config"| hmain
+  hmain -->|"settings_for()"| failover
+  failover -->|"reads"| cfgs
+
+  %% video
+  cams ==>|"RTSP"| pipeline
+  main -->|"build()"| pipeline
+  main -->|"missing_engines()"| pconf
+  pipeline -->|"_preprocess_config()"| pconf
+  main -->|"decode(), pose_box(), tensors()"| pose
+  main -->|"crop_zone(), crop_color()"| pixels
+  main -->|"Router, SnapshotRequests, CropStore"| router
+  main -->|"ErrorCounter, RestartPolicy"| supervisor
+
+  %% plugins
+  main -.->|"Frame queue"| worker
+  worker -.->|"events queue"| main
+  worker -->|"REGISTRY[use_case]"| registry
+  worker -->|"Schedule.active()"| schedule
+  registry --> rulep
+  registry --> vlmp
+  worker -->|"on_frame()"| rulep
+  worker -->|"on_frame()"| vlmp
+  rulep -->|"Plugin, event(), Handover, iou()"| base
+  vlmp -->|"Plugin, event(), Handover"| base
+  vlmp -->|"shared().ask()"| vlm
+  vlm ==>|"POST /v1/chat/completions"| vlmsrv
+
+  %% delivery
+  main -->|"add()"| outbox
+  main -->|"submit()"| snaps
+  snaps -->|"set_snapshot()"| outbox
+  uploader -->|"pending(), mark_sent(), pending_photos()"| outbox
+  uploader ==>|"POST /api/v1/events, /api/v1/evidence/{id}"| hmain
+  retention -->|"delivered_snapshots(), add()"| outbox
+
+  %% monitoring
+  main -->|"beat()"| heartbeat
+  probes -.->|"python3 -m node.monitoring.heartbeat"| heartbeat
+  watchdog -->|"camera_offline, camera_slow"| outbox
+  vlmwatch -->|"vlm_down, vlm_up"| outbox
+  vlmwatch ==>|"GET /models"| vlmsrv
+  health -->|"VERSION, COMMIT"| version
+  health ==>|"POST /api/v1/nodes/{id}/health"| hmain
+
+  %% hub
+  hmain -->|"start(), close_open(), node_event(), close_incident()"| bg
+  hmain <-->|"events, incidents, nodes"| pg
+  bg <-->|"unpublished alerts, node status"| pg
+  bg -->|"to_safety_alert()"| fmt
+  bg -->|"plan()"| failover
+  bg ==>|"safety.alerts, vision.health"| kafka
+  op ==>|"/, /demo, /api/v1/incidents"| hmain
+```
+
+`main.py` also creates `Uploader`, `Retention`, `HealthReporter`, `CameraWatchdog`, `SlowCameras` and `VLMWatch`
+at start-up; those arrows are left out to keep the map readable. `hub/app/close_backlog.py` is a one-off clean-up
+script that talks to Postgres only.
+
 ## What happens to one alert
 
 | Step | Where | What happens |
