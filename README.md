@@ -551,7 +551,7 @@ no setting does what you need.
 | What you want to change | Where |
 | --- | --- |
 | A safety rule: when crowd, fire and smoke, PPE, man down, spill, worker at height or motion alerts | `node/plugins/<name>.py` (for example `crowd.py`) |
-| A new thing to look for | A new file in `node/plugins/` (copy the shortest one, `motion.py`) and its own test |
+| A new thing to look for | A new file in `node/plugins/` (copy a short one, like `fire_smoke.py`) and its own test |
 | Reading the cameras, the AI models, the photos | `node/video/` |
 | Sending alerts and photos to the hub, and keeping them when the hub is down | `node/delivery/` |
 | Health checks and restarting stuck parts | `node/monitoring/` |
