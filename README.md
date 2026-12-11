@@ -508,6 +508,10 @@ files in `/var/lib/vision/models`, and the image `local/vision-pipeline:0.10.0` 
 
 ### C1. Install K3s
 
+K3s uses the Jetson's name (`hostname`) as its own. It must be small letters, numbers and `-` only: K3s refuses
+names with capital letters or `_`. If yours has them, change it first, for example
+`sudo hostnamectl set-hostname jetson-test`.
+
 ```bash
 sudo mkdir -p /etc/rancher/k3s
 printf 'node-name: %s\ndisable: [traefik, servicelb]\n' "$(hostname)" | sudo tee /etc/rancher/k3s/config.yaml
@@ -516,6 +520,9 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.37.2+k3s1 sh -
 
 **Done when** `sudo kubectl get nodes` shows this Jetson as `Ready`, and `sudo kubectl get runtimeclass` lists
 `nvidia` (K3s found the Jetson's GPU). (`kubectl` is the command for giving K3s orders.)
+
+If `nvidia` is missing: check that B1 shows `docker default runtime: nvidia`, then run `sudo systemctl restart k3s`
+and look again. K3s only looks for the GPU when it starts.
 
 ### C2. Give K3s the image
 

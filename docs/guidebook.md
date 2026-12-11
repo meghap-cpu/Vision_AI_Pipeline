@@ -15,7 +15,7 @@ Dec 4, 2026 · @Megha PS
 | --- | --- |
 | Your Jetsons (small AI computers), 2 or more | Same model and same system version on all |
 | A laptop | On the same network. You work from here. |
-| The network | Wi-Fi name (`<wifi-network>`), router address (`<router-address>`), and a list of free addresses from IT |
+| The network | Router address (`<router-address>`), a list of free addresses from IT, and the Wi-Fi name if the Jetsons use Wi-Fi. The Jetsons must reach each other on ports 6443 (TCP), 8472 (UDP) and 10250 (TCP): ask IT to allow them if there is a firewall between them. |
 | The cameras | Address, user name and password of each. Use a view-only camera user. |
 | The project files | From the team's Git (shared code folder) |
 | Passwords | For each Jetson. Never write them in chat or files. |
@@ -77,19 +77,25 @@ Host <name>
 ssh -t <name> "sudo hostnamectl set-hostname <name> && sudo sed -i 's/^127.0.1.1.*/127.0.1.1\t<name>/' /etc/hosts"
 ```
 
-4. Fix its address, so it never changes. First check nobody uses the new one: `ping -c 2 <address>` must fail. Then log in (`ssh <name>`) and, on the Jetson:
+4. Fix its address, so it never changes. First check nobody uses the new one: `ping -c 2 <address>` must fail. Then log in (`ssh <name>`) and find the name of the network connection the Jetson uses:
 
 ```bash
-sudo nmcli connection modify '<wifi-network>' ipv4.method manual ipv4.addresses <address>/24 ipv4.gateway <router-address> ipv4.dns <router-address>
-sudo systemd-run --on-active=3 nmcli connection up '<wifi-network>'
+nmcli -t -f NAME,TYPE connection show --active
+```
+
+Wi-Fi shows the Wi-Fi name (type `802-11-wireless`). A network cable usually shows `Wired connection 1` (type `802-3-ethernet`). Ignore lines of type `bridge` or `loopback`. Use that name as `<connection>`, on the Jetson:
+
+```bash
+sudo nmcli connection modify '<connection>' ipv4.method manual ipv4.addresses <address>/24 ipv4.gateway <router-address> ipv4.dns <router-address>
+sudo systemd-run --on-active=3 nmcli connection up '<connection>'
 ```
 
 The login stops after a few seconds: the Jetson has moved to its new address. On the laptop, change `HostName <current-address>` to `HostName <address>` in `~/.ssh/config`, then log in again with `ssh <name>`.
 
-5. Stop the Wi-Fi from sleeping. On the Jetson:
+5. **Wi-Fi only** (skip this on a network cable): stop the Wi-Fi from sleeping. On the Jetson:
 
 ```bash
-sudo nmcli connection modify '<wifi-network>' 802-11-wireless.powersave 2
+sudo nmcli connection modify '<connection>' 802-11-wireless.powersave 2
 sudo iw dev wlP1p1s0 set power_save off
 ```
 
@@ -298,11 +304,14 @@ mkdir -p ~/.kube && scp <boss>:.kube/config ~/.kube/config && chmod 600 ~/.kube/
 sed -i 's/127.0.0.1/<boss-address>/' ~/.kube/config
 ```
 
-**Done when:** this shows every Jetson as `Ready`, each with its correct address, on the boss and on the laptop:
+**Done when:** the first command shows every Jetson as `Ready`, each with its correct address, on the boss and on the laptop, and the second lists `nvidia` (K3s found the Jetsons' graphics chip, which the camera program needs):
 
 ```bash
 kubectl get nodes -o wide
+kubectl get runtimeclass
 ```
+
+A worker that never shows up, or stays `NotReady`: on that worker, read `sudo journalctl -u k3s-agent -n 50`. The usual cause is a wrong join key, a wrong `<boss-address>`, or a firewall blocking the ports listed in "What you need".
 
 ## Step 6: Write the camera settings for each worker
 
@@ -367,13 +376,35 @@ scp hub/configs/*.yaml <boss>:~/vision-pipeline/hub/configs/
 
 **Do this**, for each worker:
 
-1. Make the program's own folder on the worker (never share another program's folder):
+1. **Build the AI engines on the worker.** Step 2 copied only the general model files (`.onnx`). Each Jetson must turn them into its own **engines** (`.engine` files), and the program cannot start without them: K3s would stop it after 10 minutes and try again, forever. This takes about **45 minutes** per worker the first time. The workers can all do it at the same time. Also do it on the boss if it is a spare (step 0).
+
+   a. Let the worker's Docker download from the program store: edit `/etc/docker/daemon.json` on the worker exactly as in step 3, point 2.
+
+   b. On the worker, get the project, at the same version as the program (`0.10.0` below):
+
+```bash
+git clone <git-address> ~/vision-pipeline     # if the project is not there yet
+cd ~/vision-pipeline && git pull
+grep VERSION deploy/docker/.env               # must show the version you put in the store (step 3)
+```
+
+   c. Download the program from the store, then build the engines. `--container` without `--start` builds the engines and checks the worker, but starts nothing: K3s starts the program in point 4.
+
+```bash
+docker pull <boss-address>:5000/vision-pipeline:0.10.0
+docker tag <boss-address>:5000/vision-pipeline:0.10.0 local/vision-pipeline:0.10.0
+tools/install_node.sh --container --node-id <program> --hub http://<boss-address>:8100
+```
+
+   Done when it ends with `done: this jetson is set up like the pilot`, and this lists 4 files ending in `.engine`: `ls /var/lib/vision/models/trt-10.3.0.26/*.engine`. If it says `docker's default runtime is not nvidia`, ask the team lead. If an engine fails to build, see the README, section 5.
+
+2. Make the program's own folder on the worker (never share another program's folder):
 
 ```bash
 ssh -t <worker> 'sudo mkdir -p /var/lib/vision/<program>/data'
 ```
 
-2. Make its start file from the ready-made one. This command changes the program name, the Jetson name and the boss address for you:
+3. Make its start file from the ready-made one. This command changes the program name, the Jetson name and the boss address for you:
 
 ```bash
 sed -e 's/pilot-02/<program>/g' -e 's/jetson2/<worker>/g' -e 's/192.168.0.117/<boss-address>/g' deploy/k8s/pilot-02.yaml > deploy/k8s/<program>.yaml
@@ -381,10 +412,9 @@ sed -e 's/pilot-02/<program>/g' -e 's/jetson2/<worker>/g' -e 's/192.168.0.117/<b
 
 Save the new file in Git.
 
-3. Start it:
+4. Start it:
 
 ```bash
-kubectl create namespace vision     # first time only
 kubectl apply -f deploy/k8s/<program>.yaml
 kubectl rollout status deploy/pipeline-<program> -n vision --timeout=300s
 ```
@@ -426,6 +456,44 @@ Work only from the **laptop**. Never unplug the boss: it has no spare.
 
 **Done when:** every pair passed. Take a screenshot before, during and after.
 
+## Later: a new version, a new worker, a worker leaving
+
+### Put out a new version of the program
+
+1. Make it and put it in the store, on the Jetson that made the first one: raise `VERSION` in `deploy/docker/.env` (for example `0.10.0` to `0.10.1`), save it in Git, run `tools/release.sh`, then tag and push it as in step 3, point 3, with the new number.
+2. Update **one worker first**, then watch it for a day before the others. On that worker, download the new version as in step 7, point 1c (pull, tag, `install_node.sh`), with the new number. It only builds engines if the new version needs new ones.
+3. On the laptop, change the version in its start file, then apply it:
+
+```bash
+sed -i 's#vision-pipeline:0.10.0#vision-pipeline:0.10.1#' deploy/k8s/<program>.yaml
+kubectl apply -f deploy/k8s/<program>.yaml
+kubectl rollout status deploy/pipeline-<program> -n vision --timeout=900s
+```
+
+While it restarts, its alerts wait on the worker; nothing is lost. To go back: `kubectl rollout undo deploy/pipeline-<program> -n vision`. Save the changed start file in Git. More about versions: [deployment.md](deployment.md), "Versions and releases".
+
+### Add a worker
+
+Add it to your plan (`cluster-plan.md`) with a partner, then do, for that Jetson only: step 1, step 2 point 2, step 5 point 4, step 6 and step 7. Then test the new pair as in step 9.
+
+### Take a worker out
+
+1. Its cameras need a new home first. Move them to another worker's settings file (at most 8 per worker), and give its partner a new partner in `hub/configs/failover.yaml`. Send the files to the hub (step 6, point 5).
+2. On the laptop, stop its program and remove the Jetson from the team:
+
+```bash
+kubectl delete -f deploy/k8s/<program>.yaml
+kubectl delete node <worker>
+```
+
+3. On the worker, remove K3s. On a worker it is `k3s-agent-uninstall.sh`. (`k3s-uninstall.sh` is only on the boss: never run it there unless you mean to remove the whole team.)
+
+```bash
+ssh -t <worker> 'sudo /usr/local/bin/k3s-agent-uninstall.sh'
+```
+
+4. Remove its start file from Git (`git rm deploy/k8s/<program>.yaml`) and update `cluster-plan.md`.
+
 ## Every day
 
 Open the live screen: `http://<boss-address>:8100/demo`.
@@ -444,12 +512,17 @@ ssh <boss> 'tail -1 /var/lib/vision-hub/backups/backup.log'
 
 | You see | Do this |
 | --- | --- |
-| A box says **DOWN** | Check that Jetson has power and Wi-Fi. If a worker is down, its partner takes over within \~3 minutes.&#32; |
-| The bar is **red**: camera not watched | Check the camera has power.&#32; |
+| A box says **DOWN** | Check that Jetson has power and network. If a worker is down, its partner takes over within \~3 minutes. |
+| The bar is **red**: camera not watched | Check the camera has power and network. Then check its address answers (step 6, point 1). |
 | The page does not open | The boss may be off or off the network. Check its power. |
-| No new alerts for a long time | Stand in front of a camera without a helmet. Still nothing?&#32; |
-| A new version or setting broke something | Go back to the previous version. Every change can be undone. |
-| Backup line does not say `ok` |  |
+| No new alerts for a long time | Stand in front of a camera without a helmet. Still nothing? Read that worker's log: `kubectl logs -n vision deploy/pipeline-<program> --tail 50` |
+| A new version broke something | Go back to the version before: `kubectl rollout undo deploy/pipeline-<program> -n vision` |
+| A setting broke something | Put the old file back from Git (`git checkout hub/configs/<program>.yaml`) and send it to the hub again (step 6, point 5) |
+| Backup line does not say `ok` | Read the whole log: `ssh <boss> 'tail -20 /var/lib/vision-hub/backups/backup.log'`. Check the boss's disk is not full: `ssh <boss> df -h /` |
+| The program keeps restarting (`kubectl get pods -n vision` shows `CrashLoopBackOff` or a rising `RESTARTS`) | Read why it stopped last time: `kubectl logs -n vision deploy/pipeline-<program> --previous --tail 30`. `engine missing` means the engines were never built on that worker: do step 7, point 1. |
+| The program stays `Pending` or `ContainerCreating` | `kubectl describe pod -n vision -l node=<program>` and read the last lines. Usually the folder from step 7, point 2 is missing, or `nvidia` is missing from `kubectl get runtimeclass`. |
+| `ErrImagePull` or `ImagePullBackOff` | The worker cannot download the program. Check the store has that version (step 3, Done when) and the worker's `/etc/rancher/k3s/registries.yaml` (step 5, point 4). |
+| A worker is `NotReady` | On that worker: `sudo journalctl -u k3s-agent -n 50`. Check its network and the ports in "What you need". |
 
 ## What is in Git and what is not
 
