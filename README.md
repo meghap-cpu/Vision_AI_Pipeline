@@ -1,10 +1,5 @@
 # Vision AI Pipeline
 
-**New here? Read this page from top to bottom.** You don't need to read the code. This page explains what the
-system does, how its parts work together, and how to set it up and test it, step by step.
-
----
-
 ## 1. What it does
 
 A work camp has many CCTV cameras, and nobody can watch them all day. This system watches the video for you.
@@ -34,9 +29,10 @@ When it sees something unsafe, it sends an **alert with a photo** within a few s
 ```
 
 - **CCTV cameras** send their live video over the network to a Jetson.
-- **Jetson.** A small NVIDIA computer made for AI. Each Jetson watches about 16 cameras. It runs the **vision
-  pipeline**: the program that looks at every picture, spots problems and sends alerts. In the code, a Jetson
-  running the vision pipeline is called a **node** (for example `pilot-01`). The code is in the `node/` folder.
+- **Jetson.** A small NVIDIA computer made for AI. Each Jetson watches up to about 16 cameras. It runs the
+  **vision pipeline**: the program that looks at every picture, spots problems and sends alerts. In the code, a
+  Jetson running the vision pipeline is called a **node** (for example `pilot-01`). The code is in the `node/`
+  folder.
 - **VLM** (vision-language model). A bigger AI that looks at one photo and answers a question in words, like
   "is there fire?". The vision pipeline asks it about the hard cases. For testing, we use a **stand-in VLM**
   that always gives the same answer.
@@ -48,7 +44,9 @@ When it sees something unsafe, it sends an **alert with a photo** within a few s
 - **CampNeuron.** The camp's own system, built by another team. It decides who gets told about each alert.
 
 Settings travel the other way. Each Jetson asks the hub: "which cameras should I watch, and what should I look
-for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml`, …).
+for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml`, …). **These hub files decide
+which cameras a node watches.** The files `config/node.yaml` and `data/config_cache.yaml` on the Jetson are only
+spare copies, used when the hub cannot be reached.
 
 ## 3. What is in each folder
 
@@ -68,10 +66,11 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 | `tools/lab/` | Tools for fine-tuning: record what the AI sees, then play it back |
 | `config/` | Settings for the AI models |
 | `parsers/` | Small C++ helpers that read the AI models' output |
+| `models/` | The AI model files, when the vision pipeline runs directly on the Jetson (Part A) |
 | `deploy/docker/` | Docker files for the vision pipeline (Part B) |
 | `deploy/k8s/` | K3s files for the vision pipeline (Part C) |
 | `deploy/systemd/` | Services that start things by themselves when a Jetson switches on |
-| `docs/` | More guides: how it works, settings, deployment, testing, a real camp, and maintainers' notes (see section 7) |
+| `docs/` | More guides: how it works, settings, deployment, testing, a real camp, and maintainers' notes (see section 8) |
 
 ### The scripts in `tools/`
 
@@ -95,7 +94,8 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 
 ## 4. Before you start
 
-**Parts A, B and C are three different ways to run the vision pipeline. Part D is for changing it later:**
+**Parts A, B and C are three different ways to run the vision pipeline. Part D is for changing it later. Part E
+is for watching it work and playing with it, after A, B or C:**
 
 | Part | What you do | What you need | Time |
 | --- | --- | --- | --- |
@@ -103,12 +103,17 @@ for?" Those settings are files in `hub/configs/`, one per Jetson (`pilot-01.yaml
 | **B. Run it in Docker** | Pack the vision pipeline into a Docker image and test it that way | The same Jetson, after Part A | 1 hour |
 | **C. Run it on K3s** | Let K3s start it, watch it and restart it, and test it that way | The same Jetson, after Part B | 1 hour |
 | **D. Change the code** | Change how the vision pipeline behaves, test it, and put the new version on the Jetson | Any Linux computer, then the Jetson | As needed |
+| **E. See it work and play with it** | Start everything, open the web pages, change settings and watch what happens | The Jetson, after A, B or C | 30 minutes |
 
-Do them **in order**: each part uses things set up in the part before. Each step ends with **"Done when"**.
+Do A, B and C **in order**: each part uses things set up in the part before. Each step ends with **"Done when"**.
 Don't move on until that is true.
 
 > **Ask the team lead first** which Jetson to use. **Never use the pilot Jetson (pilot-01) without asking.** It
 > runs live tests, and a second copy of the vision pipeline there would break them.
+
+> **Check what else runs on the Jetson.** Some Jetsons also run other programs (other containers, or K3s pods
+> that belong to someone else). Building the AI models, and the vision pipeline itself, need free memory. Look
+> first with `docker ps` and `sudo kubectl get pods -A`, and ask the owner before stopping anything.
 
 How to use the commands below:
 
@@ -279,7 +284,9 @@ sudo systemctl enable --now vp-test-cameras
 
 **Done when** this shows `16`: `pgrep -fc 'rtsp://127.0.0.1:8554/cam'`
 
-5. **Unpack the AI model files** into your home folder, after checking the download is not damaged:
+5. **Unpack the AI model files** into your home folder, after checking the download is not damaged. The download
+   holds the AI models in their general form (files ending in `.onnx`). The next step turns them into **engines**
+   made for this exact Jetson, so the download has no engines in it.
 
 ```bash
 sha256sum -c trt-10.3.0.26.sha256     # must say OK
@@ -307,6 +314,9 @@ What each test camera looks for:
 | cam13 | working up high (`worker_at_height`, asks the VLM) |
 | realcam | a real camera in the office. Here it shows as **offline**. That is expected. |
 
+> The test server offers 16 cameras, but the `test-01` settings use only **8** of them. That is why the log says
+> `starting 8 cameras`. The number of cameras in a node's hub file is what counts (see section 5).
+
 7. **Set up the vision pipeline on the Jetson.** This installs what it needs, builds the AI models for this
    exact Jetson (TensorRT **engines**: about **45 minutes** the first time), tells the node its name and where
    the hub is, and runs the tests again:
@@ -316,6 +326,8 @@ tools/install_node.sh --node-id test-01 --hub http://127.0.0.1:8100 --onnx ~/vis
 ```
 
 **Done when** it ends with `done: this jetson is set up like the pilot`.
+
+If an engine fails to build, see section 5. Don't run anything else heavy on the Jetson while this step runs.
 
 8. **Start it.** It runs as a system service called `vision-node`:
 
@@ -390,12 +402,14 @@ sudo mkdir -p /var/lib/vision/models
 sudo tar -C /var/lib/vision/models -xzf trt-10.3.0.26.tar.gz
 ```
 
-**Done when** `ls /var/lib/vision/models/trt-10.3.0.26` lists files ending in `.onnx` and `.engine`.
+**Done when** `ls /var/lib/vision/models/trt-10.3.0.26` lists files ending in `.onnx`. The files ending in
+`.engine` appear in the next step, when the Jetson builds them for itself (if you already did Part A, ask the team
+lead whether to reuse them).
 
 ### B3. Build the image and start the container
 
-This builds the image (about 15 minutes the first time), runs the tests inside it, tells the node its name and
-where the hub is, and starts it:
+This builds the image (about 15 minutes the first time), builds any missing AI engines (up to 45 minutes), runs
+the tests inside the image, tells the node its name and where the hub is, and starts it:
 
 ```bash
 tools/install_node.sh --container --node-id test-01 --hub http://127.0.0.1:8100 --start
@@ -451,6 +465,9 @@ or many Jetsons, controlled from one place. It starts each container on the righ
 that it is still working, and restarts it if it freezes. In K3s, one running container is called a **pod**.
 
 Here we try it on **one** Jetson. For a real camp with many Jetsons, follow `docs/guidebook.md` after this.
+
+> If K3s is already installed on this Jetson and runs other people's pods, skip C1 and ask the team lead before
+> going on. Never delete or scale down pods you did not start.
 
 The file that tells K3s what to run (a **manifest**) is `deploy/k8s/pilot-02.yaml`. We copy it for this Jetson.
 
@@ -612,94 +629,125 @@ version before: `sudo kubectl rollout undo deploy/pipeline-test-01 -n vision`.
 
 ---
 
-## Watch it live
- 
-Use this any time you want to see the system working, in any of the three ways to run it (A, B or C).
-Start things in this order; stop them in the reverse order.
- 
-1. **Check what else is running on the Jetson.** Engines and the node need free GPU memory, and a shared Jetson
-   may already run other containers or K3s pods.
- 
+## Part E: see it work and play with it
+
+Do this after Part A, B or C, whenever you want to watch the system work. You change a file, wait a little, and
+watch what happens on the web pages and in the log. Everything here is safe on a test Jetson.
+
+### E1. Start everything
+
+Open a terminal in the project folder and run these one by one. Check first that nothing else is using the Jetson
+(section 4).
+
 ```bash
-docker ps
-sudo kubectl get pods -A 2>/dev/null
-sudo tegrastats --interval 1000 | head -3      # RAM used should be well under the total
-```
- 
-2. **Hub:** `cd hub && docker compose up -d`, then `curl http://localhost:8100/health`
-3. **Stand-in VLM and test cameras:**
- 
-```bash
+cd ~/vision-pipeline
+(cd hub && docker compose up -d)
+curl http://localhost:8100/health
 sudo systemctl start vp-standin-vlm@8001 vp-standin-vlm@8002 vp-test-cameras
-pgrep -fc 'rtsp://127.0.0.1:8554/cam'          # must show 16
+pgrep -fc 'rtsp://127.0.0.1:8554/cam'        # must show 16
 ```
- 
-4. **Node** (only ONE of these at a time):
- 
-```bash
-sudo systemctl start vision-node                                    # Part A
-docker compose -f deploy/docker/compose.node.yaml up -d             # Part B
-sudo kubectl scale deploy/pipeline-test-01 -n vision --replicas=1  # Part C
-```
- 
-**Done when** the node's log shows `settings from: hub` and `starting 8 cameras` (log commands are in section 5).
- 
-### What to look at
- 
-| Where | What you see |
-| --- | --- |
-| `http://localhost:8100/` | Open incidents with photos. The **Close** button marks one as reviewed. |
-| `http://localhost:8100/demo` | Node `test-01` as **UP** or **DOWN**, and the latest alerts from `cam08` |
-| The node's log | One line per event: settings loaded, cameras started, alerts sent, queue overruns |
-| `sudo tegrastats` or `jtop` | GPU, memory and temperature while the models run |
-| Kafka consumer (command in A2 step 6) | The exact messages CampNeuron would receive |
- 
+
+Then start the node **the way you set it up** (only one way at a time):
+
+| You used | Start the node | Stop the node | Read its log |
+| --- | --- | --- | --- |
+| Part A (directly) | `sudo systemctl start vision-node` | `sudo systemctl stop vision-node` | `journalctl -u vision-node -f` |
+| Part B (Docker) | `docker compose -f deploy/docker/compose.node.yaml up -d` | `docker compose -f deploy/docker/compose.node.yaml stop` | `docker logs -f docker-vision-node-1` |
+| Part C (K3s) | `sudo kubectl scale deploy/pipeline-test-01 -n vision --replicas=1` | `sudo kubectl scale deploy/pipeline-test-01 -n vision --replicas=0` | `sudo kubectl logs -n vision deploy/pipeline-test-01 -f` |
+
+**Done when** the log shows `settings from: hub` and `starting 8 cameras`. (In Docker, this can take up to 5
+minutes: `docker ps --filter name=vision-node` must say `healthy`.)
+
+### E2. What to keep open while you play
+
+| What | How | What it shows |
+| --- | --- | --- |
+| The incidents page | Open `http://localhost:8100/` in a web browser | Every open incident with its photo. New ones keep appearing, because the test video repeats. The **Close** button marks one as reviewed. |
+| The status page | Open `http://localhost:8100/demo` | Whether the node is working or stopped, and the latest alerts from camera cam08 |
+| The node's log | The command in the table above | A line for every important thing the node does. Press Ctrl+C to stop watching. |
+| The Jetson's load | `tegrastats` (or `jtop`) | How hard the Jetson is working and how hot it is |
+| What CampNeuron would receive | The Kafka command in A2, step 6 | The exact messages the hub passes on |
+
 From another computer, use the Jetson's IP address instead of `localhost`.
- 
-The test video loops, so the same people keep appearing. New incidents keep arriving; that is normal.
- 
----
- 
-## Play with it
- 
-Everything here is safe on a test Jetson. Do one thing at a time and watch `http://localhost:8100/` and `/demo`.
-Undo each one before the next.
- 
-| Try this | How | What you should see |
+
+There is no window that draws boxes on the video. You see what the system found through the incidents page, the
+photos and the log. To look at the plain test video from a camera, open `rtsp://<the Jetson's IP>:8554/cam8` in
+the VLC player.
+
+### E3. What you can change, and what each change needs
+
+| What you want to change | Which file | What happens |
 | --- | --- | --- |
-| **Make the VLM see fire** | `echo '{"fire": true, "smoke": true}' > /tmp/standin_vlm.json` | A `fire_smoke` incident for cam11 within a minute. Undo: `rm /tmp/standin_vlm.json` |
-| **Remove a harness** | The `worker_at_height` JSON from the A4 table | A critical `worker_at_height` incident for cam13. Undo: `rm /tmp/standin_vlm.json` |
-| **Unplug a camera** | `pkill -f '8554/cam3$'` | `camera_offline` for cam03 in about 30 seconds. Undo: `tools/bench/start_test_cameras.sh 16` |
-| **Change a rule live** | Edit `min_people` for cam03 in `hub/configs/test-01.yaml` and save | The node restarts itself within a minute and uses the new value. A file with a mistake is refused. |
-| **Give a camera a new job** | In `hub/configs/test-01.yaml`, copy the `use_cases` shape from another camera onto one of the test cameras | The node restarts and the new plugin runs on that camera |
-| **Change the number of cameras** | Add or remove a camera entry (the test server has cam0 to cam15) | The node restarts with a new batch size. This works as long as it stays between 1 and 16. See "Engines and batch size". |
-| **Kill the hub** | `cd hub && docker compose stop api-dashboard`, wait 2 minutes, start it again | No alerts are lost; the node sends the backlog when the hub returns |
-| **Stop the node** | Stop it the way you started it | After about 2 minutes `/demo` shows DOWN and a `node_down` incident appears |
-| **Use your own video** | Replace `~/Videos/vision-pipeline/test_clip.mp4` and restart `vp-test-cameras` | Your video plays on all test cameras |
-| **Tune a plugin offline** | The `tools/lab/` scripts record what the AI sees once and replay it through one plugin | Faster rule tuning without live video (read each script's header for its arguments) |
- 
-Settings changes need no rebuild and no new version. Only a code change needs Part D.
- 
+| A number in a rule, which camera looks for what, or how many cameras there are | `hub/configs/test-01.yaml` | Save the file. Within about a minute the node restarts by itself and uses the new settings. Nothing to rebuild. |
+| What the stand-in VLM answers ("fire", "no harness") | `/tmp/standin_vlm.json` | Takes effect straight away. Delete the file to go back to normal. |
+| The test video | `~/Videos/vision-pipeline/test_clip.mp4`, then `sudo systemctl restart vp-test-cameras` | Your video plays on all the test cameras |
+| This Jetson's name or its hub's address | `config/bootstrap.yaml` (Part A) or `/var/lib/vision/bootstrap.yaml` (Parts B and C), then restart the node | The node uses the new name or hub |
+| How a rule works (for example how a crowd is counted) | The file in `node/plugins/` (for example `crowd.py`) and its test in `tests/` | Needs a code change: see Part D |
+| How the cameras or AI models are read | The files in `node/video/` and `config/` | Needs a code change: see Part D |
+
+Start with the first two rows. They show results quickly and need no new version.
+
+### E4. Things to try, one at a time
+
+Undo each one before you start the next.
+
+1. **Just watch.** Open the incidents page and the status page. Wait a few minutes and see new incidents arrive.
+2. **Make the VLM see fire.** Run `echo '{"fire": true, "smoke": true}' > /tmp/standin_vlm.json`. Within a minute,
+   a `fire_smoke` incident appears for camera cam11. Undo it with `rm /tmp/standin_vlm.json`.
+3. **Take the harness off.** Use the `worker_at_height` line from the A4 table. A critical incident appears for
+   cam13. Undo it with `rm /tmp/standin_vlm.json`.
+4. **Change a rule.** In `hub/configs/test-01.yaml`, change `min_people: 3` (camera cam03) to `min_people: 1` and
+   save. Watch the node restart in its log, then look for more crowd incidents. Change it back when you are done.
+5. **Give a camera a new job.** In `hub/configs/test-01.yaml`, copy the `use_cases` lines from one camera onto
+   another. The node restarts and the new job runs on that camera.
+6. **Switch a camera off.** Run `pkill -f '8554/cam3$'`. In about 30 seconds, a `camera_offline` alert appears for
+   cam03. Switch it back on with `tools/bench/start_test_cameras.sh 16`.
+7. **Switch the hub off.** Run `cd hub && docker compose stop api-dashboard`, wait 2 minutes, then
+   `docker compose start api-dashboard`. No alerts are lost: the node keeps them and sends them when the hub is
+   back.
+8. **Stop the node.** Use the stop command from the table in E1. After about 2 minutes, the status page shows the
+   node as stopped and a `node_down` incident appears. Start it again with the start command. In Docker, a node
+   you stopped by hand stays stopped, even after the Jetson restarts, so always start it again.
+9. **Change how many cameras it watches.** In `hub/configs/test-01.yaml`, add or remove a camera. The test cameras
+   are `cam0` to `cam15`. The node can watch between 1 and 16 cameras. Look for `starting N cameras` in the log.
+10. **Use your own video.** Replace `~/Videos/vision-pipeline/test_clip.mp4` and restart `vp-test-cameras`.
+11. **Tune a rule without live video.** The scripts in `tools/lab/` record what the AI sees once, then replay it
+    through one rule. Read the top of each script to see how to use it.
+
+### E5. When you are done
+
+Stop the node (the table in E1), then:
+
+```bash
+sudo systemctl stop vp-test-cameras vp-standin-vlm@8001 vp-standin-vlm@8002
+(cd hub && docker compose stop)
+```
+
 ---
- 
-## Engines and batch size
- 
-An **engine** is an AI model built by TensorRT for one exact Jetson. Engines are built on the Jetson itself, never copied.
- 
-**The rule.** The node gives `nvstreammux` and the main `nvinfer` a batch size equal to the **number of cameras** in
-its hub settings (`batch_size=len(cams)` in `node/video/pipeline.py`). Every engine must accept that batch size.
- 
-| Engine | Input | Accepted batch (min / opt / max) |
+
+## 5. The AI model files: how many cameras can one node watch?
+
+The AI models are prepared for each Jetson by NVIDIA's TensorRT. A prepared model is called an **engine** (a file
+ending in `.engine`). Engines are built **on the Jetson itself**, never copied from another one, because each
+Jetson model needs its own. `tools/install_node.sh` builds them for you (about 45 minutes the first time).
+
+**The rule.** The node works on one **batch** of pictures at a time: one picture from each camera. The size of
+that batch is **the number of cameras in the node's hub file** (`hub/configs/<node>.yaml`). Every engine must
+accept that size.
+
+| Engine | What it is for | It accepts batches of (smallest / usual / largest) |
 | --- | --- | --- |
-| `yolo26s_b16_fp16.engine` | `images` 640x640 | 1 / 8 / 16 |
-| `ppe-rgb01_b16_fp16.engine` | `image` 560x560 | 1 / 8 / 16 |
-| `spill_yolo26n_b16_fp16.engine` | `images` 640x640 | 1 / 4 / 16 |
-| `pose-rgb01_b32_fp16.engine` | `image` 256x192 | 1 / 16 / 32 (batches people, not cameras) |
- 
-So a node can watch 1 to 16 cameras without a rebuild. For more than 16 cameras, rebuild with a larger max.
- 
-**Check an engine's real range** (a plain `trtexec --shapes` test can pass even when the range is wrong):
- 
+| `yolo26s_b16_fp16.engine` | Finding people on every camera | 1 / 8 / 16 |
+| `ppe-rgb01_b16_fp16.engine` | Helmets and vests | 1 / 8 / 16 |
+| `spill_yolo26n_b16_fp16.engine` | Spills | 1 / 4 / 16 |
+| `pose-rgb01_b32_fp16.engine` | A person's pose (counts people, not cameras) | 1 / 16 / 32 |
+
+So one node can watch **1 to 16 cameras** without rebuilding anything. For more than 16 cameras, the engines must
+be built again with a larger largest size.
+
+**Look at an engine's real range.** Run this in the project folder. The folder name is the one from B2; for a
+bare node (Part A), use `models` instead.
+
 ```bash
 MODEL_DIR=/var/lib/vision/models/trt-10.3.0.26
 docker run --rm --runtime nvidia -v "$MODEL_DIR:/m" -w /m --entrypoint python3 \
@@ -713,15 +761,17 @@ for f in sys.argv[1:]:
         if e.get_tensor_mode(n) == trt.TensorIOMode.INPUT:
             print(f, n, e.get_tensor_shape(n), e.get_tensor_profile_shape(n, 0))' yolo26s_b16_fp16.engine
 ```
- 
-A first number of `-1` means the batch size is dynamic. The profile shows (min, opt, max).
- 
-**Building an engine by hand** (the installer does this for you):
- 
-- Build **one engine at a time** and keep the GPU otherwise idle. Two builds at once, or a build next to a busy
-  node, make TensorRT skip kernels with "insufficient memory" and end with `Error Code 10`.
-- Use the low-memory flags that work on this Jetson:
- 
+
+A first number of `-1` means the engine accepts different batch sizes. The three numbers that follow are the
+smallest, usual and largest batch it accepts.
+
+**If an engine fails to build.** The build log is `<models folder>/build_<name>.log`. A build that ends with
+`Error Code 10: Could not find any implementation` and many `insufficient memory` lines usually means something
+else was using the Jetson's memory, or two builds ran at the same time. To fix it:
+
+1. Make sure no other build is running: `ps aux | grep trtexec`, and look at `docker ps` and `tegrastats`.
+2. Build that one engine by hand, on its own, with these settings (example: the people engine):
+
 ```bash
 docker run --rm --runtime nvidia -v "$MODEL_DIR:/m" -w /m \
   --entrypoint /usr/src/tensorrt/bin/trtexec local/vision-pipeline:0.10.0 \
@@ -730,20 +780,17 @@ docker run --rm --runtime nvidia -v "$MODEL_DIR:/m" -w /m \
   --memPoolSize=workspace:1024 --builderOptimizationLevel=1 --maxAuxStreams=0 --avgTiming=1 \
   --skipInference
 ```
- 
-- A bigger `--memPoolSize` does **not** help; it can make a failing build worse.
-- Level 1 builds faster but may give a slightly slower engine. Compare with `trtexec --loadEngine=... --shapes=...
-  --duration=10` before keeping it.
-- The build log is `models/build_<name>.log` (bare node) or `/var/lib/vision/models/trt-<TRT>/build_<name>.log`.
- 
-**Keep the pieces consistent.** `batch-size` in `config/pgie_*.txt`, the engine's profile and the camera count in
-the hub settings must agree. `config/node.yaml` and `data/config_cache.yaml` are only fallbacks; the live settings
-come from `hub/configs/<node>.yaml` through the hub.
- 
----
- 
 
-## 5. If something goes wrong
+A bigger `--memPoolSize` does **not** help, and can make a failing build worse. These settings build faster, but
+the engine can be a little slower than a fully optimised one. If speed matters, compare the two with
+`trtexec --loadEngine=<engine> --shapes=<input>:16x3x640x640 --duration=10` before you keep the new one.
+
+**Keep three things in agreement:** the batch size in `config/pgie_*.txt`, the engine's range, and the number of
+cameras in the node's hub file.
+
+---
+
+## 6. If something goes wrong
 
 | You see | Do this |
 | --- | --- |
@@ -753,20 +800,20 @@ come from `hub/configs/<node>.yaml` through the hub.
 | The hub keeps restarting, and its log says `column ... does not exist` | This computer has a hub database from an older version. **On your own test computer only**, wipe it with `cd hub && docker compose down -v` (this deletes everything the hub saved), then `docker compose up -d`. Never do this on the pilot or at a real camp. |
 | `port 8100 already in use` | Another hub is already running. `docker ps` shows which one. |
 | A test says `FAIL` | Read its log: the folder is named at the top of the test output. |
-| No incidents appear on the Jetson | Check the test cameras: `pgrep -fc 'rtsp://127.0.0.1:8554/cam'` must show 16. Then read the vision pipeline's log (Part A: `journalctl -u vision-node -n 50`; Part B: `docker logs --tail 50 docker-vision-node-1`; Part C: `sudo kubectl logs -n vision deploy/pipeline-test-01 --tail 50`) |
+| No incidents appear on the Jetson | Check the test cameras: `pgrep -fc 'rtsp://127.0.0.1:8554/cam'` must show 16. Then read the vision pipeline's log (the table in E1) |
 | Every alert arrives twice | Two copies of the vision pipeline are running. Only one way may run at a time: switch the others off (end of A4 and of B5). |
 | Part C: the pod stays at `ContainerCreating` or `Pending` | `sudo kubectl describe pod -n vision -l node=test-01` and read the last lines. Usually a missing folder (C3) or an image K3s doesn't have (C2). |
 | The Jetson's disk is full | Each rebuild leaves the old 5 GB image behind. Remove old ones with `docker image prune -f` |
-| `Error Code 10: Could not find any implementation for node ...` while building an engine, with many `insufficient memory` warnings | Another GPU job was running. Check `ps aux \| grep trtexec`, `docker ps` and `tegrastats`. Build one engine at a time, with the low-memory flags in "Engines and batch size". A bigger `--memPoolSize` does not help. |
-| `nvinfer` warns about batch size or the engine profile | The number of cameras is outside the engine's min/max. Check the engine's range (see "Engines and batch size") and the number of cameras in `hub/configs/<node>.yaml`. |
-| The node logs `starting N cameras` with a number you didn't expect | The hub settings, not `config/node.yaml`, decide the cameras. Look at `hub/configs/<node>.yaml`. |
-| An engine build is very slow (many minutes) | Normal for the first build (about 45 minutes for all four). Check the Jetson is in MAXN (`nvpmodel -q`) and run `sudo jetson_clocks`. |
-| The model or engine is missing after unpacking `trt-*.tar.gz` | The tarball holds ONNX files; engines are built on the Jetson by `tools/install_node.sh`. |
-| Something else is already using the GPU (other containers or K3s pods) | Ask the owner before stopping them. A shared Jetson needs free memory for builds and for the node. |
+| An AI engine fails to build with `Error Code 10` and many `insufficient memory` lines | Something else is using the Jetson, or two builds ran together. See section 5: build that one engine alone, with the listed settings. A bigger `--memPoolSize` does not help. |
+| The log has warnings about the batch size or the engine's range | The number of cameras is outside what the engines accept. Check the engines' range (section 5) and the number of cameras in `hub/configs/<node>.yaml`. |
+| The log says `starting N cameras` with a number you did not expect | The hub's file for this node decides the cameras, not `config/node.yaml`. Look at `hub/configs/<node>.yaml`. |
+| The first engine build takes very long | The first build takes about 45 minutes in total. Check the Jetson runs at full power (`nvpmodel -q` shows `0`) and run `sudo jetson_clocks`. |
+| No `.engine` files after unpacking `trt-10.3.0.26.tar.gz` | That is expected. The download holds `.onnx` files, and `tools/install_node.sh` builds the engines on the Jetson. |
+| Something else is already using the Jetson (other containers or K3s pods) | Ask the owner before stopping anything. The AI engine builds and the node both need free memory. |
 
 Still stuck? Write down what you typed and copy the last 20 lines it printed, then ask.
 
-## 6. Words you will see
+## 7. Words you will see
 
 | Word | What it means |
 | --- | --- |
@@ -781,6 +828,7 @@ Still stuck? Write down what you typed and copy the last 20 lines it printed, th
 | Stand-in VLM | A fake VLM for testing, that always gives the same answer |
 | RTSP | The way CCTV cameras send live video over the network |
 | Engine | An AI model prepared for one exact Jetson model (by NVIDIA's TensorRT) |
+| Batch | One picture from each camera, handled together. Its size is the number of cameras. |
 | Kafka | The message queue the hub uses to hand alerts to CampNeuron |
 | Postgres | The database where the hub keeps alerts and incidents |
 | Docker | A tool that runs programs in containers |
@@ -790,7 +838,7 @@ Still stuck? Write down what you typed and copy the last 20 lines it printed, th
 | Manifest | A file that tells K3s what to run and how |
 | Terminal | The window where you type commands |
 
-## 7. Want to know more?
+## 8. Want to know more?
 
 - [docs/architecture.md](docs/architecture.md): how the parts work inside, what happens to one alert, how it heals itself
 - [docs/configuration.md](docs/configuration.md): every setting, where it lives, and what happens when it changes
