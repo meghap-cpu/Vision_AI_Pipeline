@@ -140,8 +140,13 @@ while IFS='|' read -r ENG ONNX INP MIN OPT MAX; do
   if [ $CHECK = 1 ]; then todo "build $MODELS/$ENG from $ONNX"; continue; fi
   if [ ! -s "$MODELS/$ONNX" ]; then bad "can't build $ENG: $MODELS/$ONNX missing"; continue; fi
   echo "  building $ENG (log: $LOG) ..."
+  # trtexec --onnx="$ONNX" --saveEngine="$ENG" --fp16 \
+  #    --minShapes="$INP:$MIN" --optShapes="$INP:$OPT" --maxShapes="$INP:$MAX" > "$LOG" 2>&1 ###old command to build
+
   trtexec --onnx="$ONNX" --saveEngine="$ENG" --fp16 \
-     --minShapes="$INP:$MIN" --optShapes="$INP:$OPT" --maxShapes="$INP:$MAX" > "$LOG" 2>&1
+   --minShapes="$INP:$MIN" --optShapes="$INP:$OPT" --maxShapes="$INP:$MAX" \
+   --memPoolSize=workspace:1024 --builderOptimizationLevel=1 --maxAuxStreams=0 --avgTiming=1 \
+   > "$LOG" 2>&1
   grep -q "&&&& PASSED" "$LOG" && ok "built $ENG ($(grep -oE 'Engine built in [0-9.]+ sec' "$LOG"))" \
     || { rm -f "$MODELS/$ENG"; bad "build $ENG: see $LOG"; }
 done << 'EOF'
