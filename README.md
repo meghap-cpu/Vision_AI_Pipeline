@@ -108,6 +108,9 @@ is for watching it work and playing with it, after A, B or C:**
 Do A, B and C **in order**: each part uses things set up in the part before. Each step ends with **"Done when"**.
 Don't move on until that is true.
 
+**New here and just want to see it work?** Do **A1 → A2 → A3**, then **Part E**. You can skip B, C and D until
+you need them.
+
 > **Ask the team lead first** which Jetson to use. **Never use the pilot Jetson (pilot-01) without asking.** It
 > runs live tests, and a second copy of the vision pipeline there would break them.
 
@@ -130,8 +133,11 @@ cd ~/vision-pipeline
 ```
 
 **Get these from the team lead** (you need them from step A3):
+- which Jetson to use: its **IP address** and the **username** to log in with
 - the test video `test_clip.mp4`
 - the AI model files `trt-10.3.0.26.tar.gz` and `trt-10.3.0.26.sha256` (in the team Drive folder `vision-models`)
+
+A3 shows where each of these files goes on the Jetson.
 
 ---
 
@@ -248,6 +254,27 @@ From here on, work **on the Jetson**. For testing, one Jetson does everything: i
 16 test cameras (one recorded video, played over and over) and the node running the vision pipeline. At a real
 camp, the hub is its own central Jetson.
 
+**First, get onto the Jetson and bring your files.** On your own computer, in the folder where you downloaded the
+test video and the AI model files, copy them to the Jetson, then log in to it. Use the IP address and username
+from the team lead:
+
+```bash
+scp test_clip.mp4 trt-10.3.0.26.tar.gz trt-10.3.0.26.sha256 <user>@<jetson IP>:~/
+ssh <user>@<jetson IP>
+```
+
+You are now typing on the Jetson. Download the project there too (as in section 4), and put the files where the
+next steps look for them:
+
+```bash
+git clone https://github.com/meghap-cpu/Vision_AI_Pipeline.git ~/vision-pipeline
+mkdir -p ~/Videos/vision-pipeline && mv ~/test_clip.mp4 ~/Videos/vision-pipeline/
+mv ~/trt-10.3.0.26.tar.gz ~/trt-10.3.0.26.sha256 ~/vision-pipeline/
+cd ~/vision-pipeline
+```
+
+**Done when** `ls ~/Videos/vision-pipeline` shows `test_clip.mp4`, and `ls` shows the two `trt-10.3.0.26` files.
+
 1. **Check the Jetson.** This only looks; it changes nothing. It must say `L4T 36…` (JetPack 6, the Jetson's
    operating system) and `DeepStream 7.1` (NVIDIA's software for AI on video). Lines that say "to do" are fine:
    the next steps take care of them.
@@ -256,8 +283,8 @@ camp, the hub is its own central Jetson.
 tools/install_node.sh --check
 ```
 
-2. **Run the tests and start the hub** on the Jetson: A1 step 2 (just type `tools/run_tests.sh`), then A2 steps
-   1–3. Then add this line to `hub/.env`, so the hub's live page follows camera `cam08`:
+2. **Start the hub** on the Jetson: do A2 steps 1–3. (The tests run later, in step 7, once the Jetson has
+   everything they need.) Then add this line to `hub/.env`, so the hub's live page follows camera `cam08`:
 
 ```bash
 echo "DEMO_CAMERA=cam08" >> hub/.env && (cd hub && docker compose up -d)
@@ -271,8 +298,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now vp-standin-vlm@8001 vp-standin-vlm@8002
 ```
 
-4. **Start the 16 test cameras.** They send video the same way real CCTV cameras do (**RTSP**). Put the video
-   at `~/Videos/vision-pipeline/test_clip.mp4`. Download the free video server **mediamtx** (the file ending in
+4. **Start the 16 test cameras.** They send video the same way real CCTV cameras do (**RTSP**). They play the
+   video at `~/Videos/vision-pipeline/test_clip.mp4` (you put it there above). Download the free video server **mediamtx** (the file ending in
    `linux_arm64` from https://github.com/bluenviron/mediamtx/releases) and unpack it into `~/mediamtx`. Then:
 
 ```bash
@@ -317,9 +344,13 @@ What each test camera looks for:
 > The test server offers 16 cameras, but the `test-01` settings use only **8** of them. That is why the log says
 > `starting 8 cameras`. The number of cameras in a node's hub file is what counts (see section 5).
 
+> **Two kinds of camera name.** The settings call a camera `cam03`; the test video it watches is
+> `rtsp://127.0.0.1:8554/cam3` (no leading zero). So to switch off camera `cam03`, you stop `8554/cam3`. The test
+> server's videos are numbered `cam0` to `cam15`.
+
 7. **Set up the vision pipeline on the Jetson.** This installs what it needs, builds the AI models for this
    exact Jetson (TensorRT **engines**: about **45 minutes** the first time), tells the node its name and where
-   the hub is, and runs the tests again:
+   the hub is, and runs the tests:
 
 ```bash
 tools/install_node.sh --node-id test-01 --hub http://127.0.0.1:8100 --onnx ~/vision-models/trt-10.3.0.26
@@ -576,6 +607,24 @@ no setting does what you need.
 | What the hub does with alerts (incidents, the dashboard, Kafka) | `hub/app/`. This is the hub, not the vision pipeline: after a change, run `cd hub && docker compose up -d --build` |
 
 Every plugin has a test with the same name: `node/plugins/crowd.py` is tested by `tests/test_crowd.py`.
+
+**New to the code?** Read [docs/architecture.md](docs/architecture.md) first, then
+[node/main.py](node/main.py). `main.py` starts the node, and its `main()` reads from top to bottom in nine
+steps, each marked with a `# Step N` comment:
+
+| Step | What the node does |
+| --- | --- |
+| 1 | Loads its settings, and starts the helpers that save alerts, send them to the hub and watch the cameras |
+| 2 | Starts one plugin process per use case, and decides which plugins get each camera's frames |
+| 3 | Builds the video pipeline: cameras → AI models → our code |
+| 4 | Pose: gives the pose model a larger box around each person, then puts the real box back |
+| 5 | For every video frame, sends what was found (and the picture, when a plugin needs it) to the plugins |
+| 6 | Every 0.5 s, collects the plugins' alerts and restarts any plugin that crashed; every 10 s, logs speed and memory |
+| 7 | Decides when to stop: a pipeline error, Ctrl+C, a frozen loop, or new settings at the hub |
+| 8 | Sends a health report to the hub every 30 s |
+| 9 | Runs until stopped, then shuts down cleanly |
+
+Each plugin then runs in its own process: `node/worker.py` feeds it frames and passes its alerts back.
 
 ### D3. Change it and test it (any Linux computer)
 
