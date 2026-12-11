@@ -10,7 +10,7 @@ import threading
 import time
 from collections import Counter
 
-
+# used by the probe to decide which use cases get a camera's frame, and which of them need pixels right now.
 class Router:
     def __init__(self, routes, pixel_zones):
         self.routes = routes  # per camera index: [use case, ...]

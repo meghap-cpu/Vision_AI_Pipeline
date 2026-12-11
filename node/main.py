@@ -70,6 +70,7 @@ class Worker:
 
 
 def start_workers(settings, ctx):
+    """Starts one plugin process per use case, shared by every camera that runs it. Returns {use case: Worker}."""
     by_use_case = {}
     for cam in settings.cameras:
         for uc, params in cam.use_cases.items():
@@ -88,7 +89,32 @@ def _rss_mb():
         return next(int(l.split()[1]) for l in f if l.startswith("VmRSS")) / 1024
 
 
+def walk(meta_list):
+    """Yields each item of a DeepStream metadata list (pyds lists end with None or StopIteration)."""
+    while meta_list is not None:
+        yield meta_list.data
+        try:
+            meta_list = meta_list.next
+        except StopIteration:
+            return
+
+
+def frames_of(buf):
+    """Each camera frame's metadata in a batch buffer."""
+    for data in walk(pyds.gst_buffer_get_nvds_batch_meta(hash(buf)).frame_meta_list):
+        yield pyds.NvDsFrameMeta.cast(data)
+
+
+def objects_of(fm):
+    """Each detected object's metadata in one frame."""
+    for data in walk(fm.obj_meta_list):
+        yield pyds.NvDsObjectMeta.cast(data)
+
+
 def main(path="config/node.yaml"):
+    """path: the bootstrap file. It holds either all the settings, or a config_url to fetch them from the hub
+    (Docker passes config/bootstrap.yaml)."""
+    # Step 1: load settings and start the helpers that save, send and watch things.
     settings, source, config_hash, config_url, load_info = load_node(path)
     print(f"settings from: {source}", flush=True)
     restart = {"needed": False}
@@ -108,27 +134,8 @@ def main(path="config/node.yaml"):
         for url in (settings.vlm["url"], settings.vlm.get("backup_url")):  # one watch per VLM server
             if url:
                 VLMWatch(url, outbox).start()  # one vlm_down alert per server, not one per camera
-    status_fns = {  # each health value is read on its own: one failing never stops the report (see health.py)
-        "settings_source": lambda: source, "settings_version": lambda: config_hash[:12],  # UI can confirm a change
-        "cameras_fps": lambda: status.get("fps"), "dropped_frames": lambda: stats["dropped"],
-        "dropped_by_use_case": lambda: router.dropped_by_use_case(),
-        "probe_errors": lambda: sum(n for k, n in errors.counts.items() if k.startswith("probe")),
-        "loop_errors": lambda: {k: n for k, n in errors.counts.items() if not k.startswith("probe")},
-        "worker_restarts": lambda: dict(supervisor.restarts),
-        "snapshots_expired": lambda: snap_requests.expired, "pose_crops_held": lambda: len(crop_store),
-        "oldest_unsent_s": outbox.oldest_unsent_s, "photos_waiting": outbox.photos_waiting,
-        "photos_refused": lambda: uploader.photos_refused if uploader else 0,
-        "events_refused": lambda: uploader.events_refused if uploader else 0, "snapshot_drops": lambda: snaps.dropped,
-        "cameras_offline": lambda: [cams[i].id for i, s in enumerate(watchdog.offline_since) if s is not None],
-        "cameras_slow": lambda: slow.now_below,  # under 90% of their analysis_fps now: [fps, target]
-        "workers_alive": lambda: status.get("workers"), "unsent_alerts": outbox.unsent, "outbox_mb": outbox.size_mb,
-        "snapshot_errors": lambda: snaps.errors, "node_rss_mb": lambda: status.get("rss_mb"),
-        "snapshot_queue": lambda: snaps.q.qsize(), "pipeline_overruns": lambda: dict(overruns),
-        "vlm": lambda: dict(vlm_stats),  # per use case: asked, answered, by_backup, failed, busy, avg_s (since start)
-        "plugins": lambda: dict(plugin_stats)}  # per use case: its own counts in the last minute (e.g. housekeeping)
-    vlm_stats, plugin_stats = {}, {}
-    health = (HealthReporter(settings.hub["url"], settings.node_id, settings.site_id, status_fns,
-        settings.hub.get("health_every_s", 30), settings.data_dir) if settings.hub.get("url") else None)
+
+    # Step 2: start one plugin process per use case, and decide which of them get each camera's frames.
     workers = start_workers(settings, mp.get_context("spawn"))
     supervisor = RestartPolicy()  # crashed workers restart at once, then after 5, 10, 20, 40, 60 s
     routes = [list(cam.use_cases) for cam in cams]
@@ -137,6 +144,7 @@ def main(path="config/node.yaml"):
                     for uc, p in cam.use_cases.items() if REGISTRY[uc].needs_pixels} for cam in cams]
     router = Router(routes, pixel_zones)  # which use cases get each frame, and when they get pixels
 
+    # Step 3: build the video pipeline (cameras -> models -> our code).
     Gst.init(None)
     for name, engine in missing_engines(settings):  # DeepStream would quietly rebuild it (~25 min, every start)
         print(f"engine missing for {name}: {engine} - build it on this jetson (tools/install_node.sh, step 6)", flush=True)
@@ -144,11 +152,6 @@ def main(path="config/node.yaml"):
                     "ts": time.time(), "incident": f"engine:{name}:{int(time.time())}", "extra": {"model": name, "engine": engine}})
     overruns = Counter()  # queue name -> batches dropped because the next stage was too slow
     pipe, probe_pad, model_elements = build(settings, on_overrun=lambda q: overruns.update([q]))
-    pose_models = [m for m in settings.models if m.get("crop") == "pose"]
-    pose_cams = ({i for i, c in enumerate(cams) if c.id in pose_models[0]["cameras"]}
-                 if pose_models and pose_models[0].get("cameras") else None)
-    HIDDEN = 99  # a person on a camera without pose is briefly marked as this class, so pose skips them
-    crop_store = CropStore()  # (camera, frame, object id) -> (real box, crop pose saw); old entries pruned
     errors = ErrorCounter(log=lambda m: print(m, flush=True))  # probes and timers: an error never escapes
 
     def safe(fn):
@@ -157,24 +160,18 @@ def main(path="config/node.yaml"):
             return errors.run(f"probe {fn.__name__}", fn, pad, info, default=Gst.PadProbeReturn.OK)
         return wrapped
 
+    # Step 4: pose. Give the pose model a larger box around each person, then put the real box back.
+    pose_models = [m for m in settings.models if m.get("crop") == "pose"]
+    pose_cams = ({i for i, c in enumerate(cams) if c.id in pose_models[0]["cameras"]}
+                 if pose_models and pose_models[0].get("cameras") else None)
+    HIDDEN = 99  # a person on a camera without pose is briefly marked as this class, so pose skips them
+    crop_store = CropStore()  # (camera, frame, object id) -> (real box, crop pose saw); old entries pruned
+
     def each_person(info, classes):
-        batch = pyds.gst_buffer_get_nvds_batch_meta(hash(info.get_buffer()))
-        lf = batch.frame_meta_list
-        while lf is not None:
-            fm = pyds.NvDsFrameMeta.cast(lf.data)
-            lo = fm.obj_meta_list
-            while lo is not None:
-                om = pyds.NvDsObjectMeta.cast(lo.data)
+        for fm in frames_of(info.get_buffer()):
+            for om in objects_of(fm):
                 if om.unique_component_id == 1 and om.class_id in classes:
                     yield (fm.pad_index, fm.frame_num, om.object_id), om
-                try:
-                    lo = lo.next
-                except StopIteration:
-                    break
-            try:
-                lf = lf.next
-            except StopIteration:
-                break
 
     def enlarge(pad, info):  # before pose: the larger crop RTMPose expects, on pose cameras only
         for key, om in each_person(info, (0,)):
@@ -206,9 +203,12 @@ def main(path="config/node.yaml"):
         saved = crop_store.pop((fm.pad_index, fm.frame_num, om.object_id))
         t = tensors(om, pose_models[0]["gie_id"]) if saved else None
         return decode(t, saved[1], W, H) if t else None
+
+    # Step 5: for every video frame, send the detections (and pixels, when due) to the plugins that want them.
     frames = [0] * len(cams)
     stats = {"dropped": 0, "events": Counter(), "last_event": None}
     status = {}  # latest per-camera fps and workers, for health reports
+    vlm_stats, plugin_stats = {}, {}  # per use case, sent by the workers (see drain_once)
     mem_trace = None
     if os.environ.get("VP_TRACEMALLOC"):  # diagnostic: which lines hold growing memory
         import tracemalloc
@@ -219,57 +219,48 @@ def main(path="config/node.yaml"):
     def probe(pad, info):
         # Runs on the video thread: copy what is needed, hand it off, return at once.
         buf = info.get_buffer()
-        batch = pyds.gst_buffer_get_nvds_batch_meta(hash(buf))
-        l_frame = batch.frame_meta_list
-        while l_frame is not None:
-            fm = pyds.NvDsFrameMeta.cast(l_frame.data)
+        for fm in frames_of(buf):
             i, cam_id = fm.pad_index, cams[fm.pad_index].id
             frames[i] += 1
             watchdog.seen(i)
-            want = snap_requests.take(cam_id)
-            if routes[i] or want:
-                objs, l_obj = [], fm.obj_meta_list
-                while l_obj is not None:
-                    om = pyds.NvDsObjectMeta.cast(l_obj.data)
-                    r = om.rect_params
-                    objs.append(Obj(om.object_id, om.class_id, om.confidence,
-                                    (r.left / W, r.top / H, (r.left + r.width) / W, (r.top + r.height) / H), source=om.unique_component_id, keypoints=pose_of(fm, om)))
-                    try:
-                        l_obj = l_obj.next
-                    except StopIteration:
-                        break
-                ts = fm.ntp_timestamp / 1e9 if fm.ntp_timestamp else time.time()
-                frame = Frame(cam_id, fm.frame_num, ts, objs)
-                plan = router.plan(i, ts)  # [(use case, pixel spec if its pixels are due now)]
-                surface = None
-                if want or any(spec for _, spec in plan):  # map the frame's pixels only when someone needs them now
-                    surface = pyds.get_nvds_buf_surface(hash(buf), fm.batch_id)
-                try:
-                    for uc, spec in plan:
-                        item = frame
-                        if spec is not None:  # this plugin's pixels are due: only its zone
-                            zone, mode, _, max_w = spec
-                            px = crop_color(surface, zone, max_w) if mode == "color" else crop_zone(surface, zone)
-                            item = replace(frame, pixels=px)
-                        try:
-                            workers[uc].frames_q.put_nowait(item)
-                        except queue.Full:
-                            stats["dropped"] += 1
-                            router.drop(uc)
-                    if want:  # copy this camera's pixels once, for the events waiting on a snapshot
-                        rgba = np.array(surface, copy=True, order="C")
-                        snaps.submit([e for e, _ in want], rgba, objs, [ev for _, ev in want])
-                finally:  # whatever went wrong above, the frame is never left mapped
-                    if surface is not None:
-                        pyds.unmap_nvds_buf_surface(hash(buf), fm.batch_id)
+            want = snap_requests.take(cam_id)  # events waiting for a photo from this camera
+            if not (routes[i] or want):
+                continue
+            objs = []
+            for om in objects_of(fm):  # boxes as fractions of the frame (0..1)
+                r = om.rect_params
+                objs.append(Obj(om.object_id, om.class_id, om.confidence,
+                                (r.left / W, r.top / H, (r.left + r.width) / W, (r.top + r.height) / H),
+                                source=om.unique_component_id, keypoints=pose_of(fm, om)))
+            ts = fm.ntp_timestamp / 1e9 if fm.ntp_timestamp else time.time()
+            frame = Frame(cam_id, fm.frame_num, ts, objs)
+            plan = router.plan(i, ts)  # [(use case, pixel spec if its pixels are due now)]
+            surface = None
+            if want or any(spec for _, spec in plan):  # map the frame's pixels only when someone needs them now
+                surface = pyds.get_nvds_buf_surface(hash(buf), fm.batch_id)
             try:
-                l_frame = l_frame.next
-            except StopIteration:
-                break
+                for uc, spec in plan:
+                    item = frame
+                    if spec is not None:  # this plugin's pixels are due: only its zone
+                        zone, mode, _, max_w = spec
+                        px = crop_color(surface, zone, max_w) if mode == "color" else crop_zone(surface, zone)
+                        item = replace(frame, pixels=px)
+                    try:
+                        workers[uc].frames_q.put_nowait(item)
+                    except queue.Full:  # the plugin is behind: skip this frame for it rather than wait
+                        stats["dropped"] += 1
+                        router.drop(uc)
+                if want:  # copy this camera's pixels once, for the events waiting on a snapshot
+                    rgba = np.array(surface, copy=True, order="C")
+                    snaps.submit([e for e, _ in want], rgba, objs, [ev for _, ev in want])
+            finally:  # whatever went wrong above, the frame is never left mapped
+                if surface is not None:
+                    pyds.unmap_nvds_buf_surface(hash(buf), fm.batch_id)
         return Gst.PadProbeReturn.OK
 
     probe_pad.add_probe(Gst.PadProbeType.BUFFER, safe(probe))
 
+    # Step 6: every 0.5 s, collect the plugins' events and restart crashed plugins; every 10 s, log fps and memory.
     MAX_EVENTS_PER_DRAIN = 500  # per worker: a flood can't freeze the main loop; the rest wait 0.5 s
 
     def drain_once():
@@ -340,6 +331,7 @@ def main(path="config/node.yaml"):
               f"snapshot drops {snaps.dropped} | unsent {outbox.unsent()} | last: {last_ev}", flush=True)
         return True
 
+    # Step 7: decide when to stop: a pipeline error, Ctrl+C, a frozen loop, or new settings at the hub.
     loop = GLib.MainLoop()
 
     def on_message(bus, msg):
@@ -369,6 +361,7 @@ def main(path="config/node.yaml"):
         for p in mp.active_children():
             p.kill()  # plugin workers too, or they would outlive the node on a bare jetson
         os._exit(1)
+
     heartbeat = Heartbeat(on_stale=frozen, log=lambda m: print(m, flush=True))
     GLib.timeout_add_seconds(5, lambda: errors.run("heartbeat", heartbeat.beat) or True)
     heartbeat.watch()  # arms at the first beat, so start-up never counts as frozen
@@ -391,6 +384,30 @@ def main(path="config/node.yaml"):
     for ev in load_info["events"]:  # settings refused at the hub, or rolled back: tell the hub
         print(f"settings: {ev['class']} {ev['extra']}", flush=True)
         outbox.add(ev)
+
+    # Step 8: send a health report to the hub every 30 s. Created last, so everything it reads exists.
+    status_fns = {  # each health value is read on its own: one failing never stops the report (see health.py)
+        "settings_source": lambda: source, "settings_version": lambda: config_hash[:12],  # UI can confirm a change
+        "cameras_fps": lambda: status.get("fps"), "dropped_frames": lambda: stats["dropped"],
+        "dropped_by_use_case": lambda: router.dropped_by_use_case(),
+        "probe_errors": lambda: sum(n for k, n in errors.counts.items() if k.startswith("probe")),
+        "loop_errors": lambda: {k: n for k, n in errors.counts.items() if not k.startswith("probe")},
+        "worker_restarts": lambda: dict(supervisor.restarts),
+        "snapshots_expired": lambda: snap_requests.expired, "pose_crops_held": lambda: len(crop_store),
+        "oldest_unsent_s": outbox.oldest_unsent_s, "photos_waiting": outbox.photos_waiting,
+        "photos_refused": lambda: uploader.photos_refused if uploader else 0,
+        "events_refused": lambda: uploader.events_refused if uploader else 0, "snapshot_drops": lambda: snaps.dropped,
+        "cameras_offline": lambda: [cams[i].id for i, s in enumerate(watchdog.offline_since) if s is not None],
+        "cameras_slow": lambda: slow.now_below,  # under 90% of their analysis_fps now: [fps, target]
+        "workers_alive": lambda: status.get("workers"), "unsent_alerts": outbox.unsent, "outbox_mb": outbox.size_mb,
+        "snapshot_errors": lambda: snaps.errors, "node_rss_mb": lambda: status.get("rss_mb"),
+        "snapshot_queue": lambda: snaps.q.qsize(), "pipeline_overruns": lambda: dict(overruns),
+        "vlm": lambda: dict(vlm_stats),  # per use case: asked, answered, by_backup, failed, busy, avg_s (since start)
+        "plugins": lambda: dict(plugin_stats)}  # per use case: its own counts in the last minute (e.g. housekeeping)
+    health = (HealthReporter(settings.hub["url"], settings.node_id, settings.site_id, status_fns,
+        settings.hub.get("health_every_s", 30), settings.data_dir) if settings.hub.get("url") else None)
+
+    # Step 9: run until stopped, then shut down cleanly.
     pipe.set_state(Gst.State.PLAYING)
     loop.run()
     pipe.set_state(Gst.State.NULL)
